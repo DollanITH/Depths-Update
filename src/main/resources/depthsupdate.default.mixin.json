@@ -23,6 +23,7 @@
     "client.MixinRenderGlobalChunkOffset",
     "client.MixinViewFrustum",
     "client.MixinWorldClient",
+    "client.MixinWorldClientMoodSound",
     "client.MixinWorldLighting"
   ],
   "mixins": [

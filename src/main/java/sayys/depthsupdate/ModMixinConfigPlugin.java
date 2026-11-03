@@ -45,6 +45,13 @@ public class ModMixinConfigPlugin implements IMixinConfigPlugin {
      */
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.equals("sayys.depthsupdate.mixin.client.MixinWorldClientMoodSound")) {
+            // Nether API's transformer removes playMoodSoundAndCheckLight entirely.
+            // This runs in DEFAULT, before Forge's mod list is available.
+            return !Launch.classLoader.isClassExist(
+                    "git.jbredwards.nether_api.mod.asm.transformers.vanilla.TransformerWorldClient");
+        }
+
         if (mixinClassName.endsWith(".MixinRenderGlobalChunkOffset")) {
             return !Launch.classLoader.isClassExist("optifine.OptiFineForgeTweaker");
         }
