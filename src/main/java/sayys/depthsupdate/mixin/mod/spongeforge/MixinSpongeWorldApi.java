@@ -5,6 +5,7 @@ import com.flowpowered.math.vector.Vector3i;
 import net.minecraft.world.World;
 
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -44,6 +45,13 @@ import sayys.depthsupdate.core.HeightManager;
 @Mixin(targets = "net.minecraft.world.World", remap = false, priority = 1100)
 public abstract class MixinSpongeWorldApi {
 
+    @Unique
+    private boolean depthsupdate$containsBlock(HeightContext ctx, int x, int y, int z) {
+        return x >= Constants.World.BLOCK_MIN.getX() && x <= Constants.World.BLOCK_MAX.getX()
+                && y >= ctx.minY() && y < ctx.maxY()
+                && z >= Constants.World.BLOCK_MIN.getZ() && z <= Constants.World.BLOCK_MAX.getZ();
+    }
+
     @Inject(method = "getBlockMin", at = @At("HEAD"), cancellable = true, remap = false)
     private void depthsupdate$worldBlockMin(CallbackInfoReturnable<Vector3i> cir) {
         HeightContext ctx = HeightManager.get((World) (Object) this);
@@ -53,7 +61,9 @@ public abstract class MixinSpongeWorldApi {
     @Inject(method = "getBlockMax", at = @At("HEAD"), cancellable = true, remap = false)
     private void depthsupdate$worldBlockMax(CallbackInfoReturnable<Vector3i> cir) {
         HeightContext ctx = HeightManager.get((World) (Object) this);
-        cir.setReturnValue(new Vector3i(Constants.World.BLOCK_MAX.getX(), ctx.maxY(), Constants.World.BLOCK_MAX.getZ()));
+        int maxY = ctx.isExtended() ? ctx.maxY() - 1 : Constants.World.BLOCK_MAX.getY();
+        cir.setReturnValue(new Vector3i(Constants.World.BLOCK_MAX.getX(), maxY,
+                Constants.World.BLOCK_MAX.getZ()));
     }
 
     /**
@@ -67,12 +77,15 @@ public abstract class MixinSpongeWorldApi {
         if (!ctx.isExtended()) {
             return;
         }
-        // 只放行扩展 Y 范围；X/Z 越界仍按 Sponge 原逻辑处理（这里直接放行，因为 X/Z 范围极大）
-        ci.cancel();
+        if (depthsupdate$containsBlock(ctx, x, y, z)) {
+            // Bypass Sponge's fixed Y range only for coordinates inside the real world bounds.
+            ci.cancel();
+        }
     }
 
     /**
-     * {@code containsBlock(x,y,z)} 同样用硬编码常量。扩展世界下直接返回 true。
+     * {@code containsBlock(x,y,z)} uses the fixed vanilla Y constant; preserve its X/Z bounds
+     * while applying the active world's half-open Y interval.
      */
     @Inject(method = "containsBlock", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
     private void depthsupdate$worldContainsBlock(int x, int y, int z, CallbackInfoReturnable<Boolean> cir) {
@@ -80,6 +93,6 @@ public abstract class MixinSpongeWorldApi {
         if (!ctx.isExtended()) {
             return;
         }
-        cir.setReturnValue(true);
+        cir.setReturnValue(depthsupdate$containsBlock(ctx, x, y, z));
     }
 }

@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import sayys.depthsupdate.core.HeightContext;
 import sayys.depthsupdate.core.HeightManager;
+import sayys.depthsupdate.core.ExtendedLightSeeder;
 
 /**
  * SpongeForge 的区块生成走的是 {@code SpongeChunkGenerator.generateChunk}，它并不使用
@@ -20,13 +21,9 @@ import sayys.depthsupdate.core.HeightManager;
  * {@code MixinChunk#onChunkPrimerInit} 正挂在那里），而是走
  * {@code ChunkBridge.bridge$fill(ChunkPrimer)}。
  *
- * <p>问题在于 Sponge 的 {@code ChunkMixin#bridge$fill} 里写死了：
- * <pre>
- *   for (int y = 0; y &lt; 256; y++) {          // Y 只有 0..255
- *       if (storageArrays[y &gt;&gt; 4] == null) storageArrays[y &gt;&gt; 4] = new ExtendedBlockStorage((y &gt;&gt; 4) &lt;&lt; 4, sky);
- *       storageArrays[y &gt;&gt; 4].set(x, y &amp; 15, z, state);
- *   }
- * </pre>
+ * <p>SpongeForge 7.4.7 的 {@code ChunkMixin#bridge$fill} 只填充 Y=0..255，并用
+ * {@code Chunk.NULL_BLOCK_STORAGE} 判断空段；补扩展段时必须同时处理 {@code null}
+ * 与这个哨兵。
  * 于是生成期写入 primer 的 y&lt;0 / y&gt;=256 区块被整体丢弃，
  * 服务端在扩展高度上"没有方块"（假方块：客户端渲染了、服务端取到空气），
  * 同时因为越界 {@code storageArrays[y &gt;&gt; 4]} 对 y&lt;0 会取到负下标而无法放置。
@@ -61,6 +58,7 @@ public abstract class MixinSpongeChunkFill {
         ExtendedBlockStorage[] storageArrays = self.getBlockStorageArray();
         int minY = ctx.minY();
         int maxY = ctx.maxY();
+        boolean copiedExtendedBlocks = false;
 
         // 【实测结论】primer 的 Y 就是世界 Y，偏移为 0。
         // 运行时探针（x=0,z=0 列）结果：
@@ -98,14 +96,28 @@ public abstract class MixinSpongeChunkFill {
 
                     ExtendedBlockStorage storage = storageArrays[storageIndex];
 
-                    if (storage == null) {
+                    if (storage == null || storage == Chunk.NULL_BLOCK_STORAGE) {
                         storage = new ExtendedBlockStorage(y >> 4 << 4, hasSkyLight);
                         storageArrays[storageIndex] = storage;
                     }
 
                     storage.set(x, y & 15, z, state);
+                    copiedExtendedBlocks = true;
                 }
             }
+        }
+
+        if (copiedExtendedBlocks) {
+            // Sponge's bridge$fill only rebuilds its vanilla-height data. Recompute after
+            // adding extended sections so height maps and skylight include those blocks.
+            self.generateSkylightMap();
+
+            // Upper-only extension worlds do not enter ChunkProviderServer's deep-fill
+            // light pass, so seed emitters here as well. The normal deep-world pass will
+            // invalidate and reseed after its later terrain edits.
+            ExtendedLightSeeder seeder = (ExtendedLightSeeder) (Object) self;
+            seeder.depthsupdate$invalidateEmitterCache();
+            seeder.depthsupdate$seedExtendedLight();
         }
     }
 }

@@ -1,6 +1,7 @@
 package sayys.depthsupdate.registry;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockLeaves;
 import net.minecraft.block.SoundType;
 import net.minecraft.block.material.Material;
 import net.minecraft.item.Item;
@@ -15,13 +16,16 @@ import sayys.depthsupdate.block.BlockCaveVinesPlant;
 import sayys.depthsupdate.block.BlockHangingRoots;
 import sayys.depthsupdate.block.BlockModLeaves;
 import sayys.depthsupdate.block.BlockMossCarpet;
+import sayys.depthsupdate.block.BlockMoss;
 import sayys.depthsupdate.block.BlockSimple;
 import sayys.depthsupdate.block.BlockSmallDripleaf;
 import sayys.depthsupdate.block.BlockSporeBlossom;
 import sayys.depthsupdate.item.ItemGlowBerries;
+import sayys.depthsupdate.item.ItemModLeaves;
+import sayys.depthsupdate.item.ItemBigDripleaf;
 
 public class PlantRegistry {
-    public static final Block moss_block = new BlockSimple("moss_block", Material.GRASS, 0.1F, 0.1F, SoundType.PLANT);
+    public static final Block moss_block = new BlockMoss();
     public static final Block moss_carpet = new BlockMossCarpet();
     public static final Block rooted_dirt = new BlockSimple("rooted_dirt", Material.GROUND, 0.5F, 0.5F, SoundType.GROUND);
     public static final Block azalea_leaves = new BlockModLeaves("azalea_leaves");
@@ -44,7 +48,13 @@ public class PlantRegistry {
             .add(rooted_dirt);
 
     public static final RegistrationFeature AZALEA_FEATURE = new RegistrationFeature(() -> DepthsUpdateConfig.REGISTRY.enableAzaleaFamily)
-            .add(azalea_leaves, flowering_azalea_leaves, azalea, flowering_azalea, hanging_roots);
+            .add(azalea_leaves, flowering_azalea_leaves, azalea, flowering_azalea, hanging_roots)
+            .withItemBlockProvider((block, event) -> {
+                Item item = block instanceof BlockModLeaves
+                        ? new ItemModLeaves((BlockLeaves) block)
+                        : new ItemBlock(block);
+                event.getRegistry().register(item.setRegistryName(block.getRegistryName()));
+            });
 
     public static final RegistrationFeature SPORE_BLOSSOM_FEATURE = new RegistrationFeature(() -> DepthsUpdateConfig.REGISTRY.enableSporeBlossom)
             .add(spore_blossom);
@@ -54,7 +64,8 @@ public class PlantRegistry {
             .skipDefaultModel(big_dripleaf_stem)
             .withItemBlockProvider((block, event) -> {
                 if (block != big_dripleaf_stem) {
-                    event.getRegistry().register(new ItemBlock(block).setRegistryName(block.getRegistryName()));
+                    Item item = block == big_dripleaf ? new ItemBigDripleaf(block) : new ItemBlock(block);
+                    event.getRegistry().register(item.setRegistryName(block.getRegistryName()));
                 }
             });
 

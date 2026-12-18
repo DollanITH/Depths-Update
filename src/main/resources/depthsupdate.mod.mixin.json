@@ -28,6 +28,7 @@
     "optifine.MixinOptiFineViewFrustum"
   ],
   "mixins": [
+    "extrautils2.MixinCompatHelper112",
     "extrautils2.MixinItemSelectionWand",
     "rltweaker.MixinRLTweakerHookWorld",
     "spongeforge.MixinChunkBufferPrimer",

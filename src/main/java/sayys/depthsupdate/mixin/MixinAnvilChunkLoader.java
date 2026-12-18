@@ -7,12 +7,12 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.AnvilChunkLoader;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import net.minecraft.init.Blocks;
-import net.minecraft.util.EnumFacing;
-import net.minecraft.util.math.BlockPos;
 import org.jetbrains.annotations.Contract;
 import org.jspecify.annotations.NonNull;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -25,6 +25,7 @@ import sayys.depthsupdate.core.DeepFill;
 import sayys.depthsupdate.core.HeightContext;
 import sayys.depthsupdate.core.HeightManager;
 import sayys.depthsupdate.core.ChunkCarveMarker;
+import sayys.depthsupdate.core.OldWorldConversionBackup;
 import sayys.depthsupdate.DepthsUpdateConfig;
 import sayys.depthsupdate.util.BlockUtils;
 import sayys.depthsupdate.world.generation.ChunkPrimerAdapter;
@@ -52,11 +53,10 @@ import net.minecraft.block.state.IBlockState;
  * - 分带填充逻辑统一收敛到 sayys.depthsupdate.core.DeepFill.bandAt
  *   （与 MixinChunkProviderServer / MixinChunkGeneratorOverworld 一致），
  *   删除本文件内联的 getBlockState 分带重复实现。
- * - 吸收上游 startRead/endRead 的健壮性改进：每次进入都刷新 ctx，
- *   并用 Math.max(0, ...) 防止异常跳过 RETURN 处理器导致计数卡死。
+ * - Anvil 读取高度上下文由 finally 保护，嵌套读取恢复外层上下文，异常时也不污染线程池线程。
  */
-// priority = 1100：SpongeForge 的 core AnvilChunkLoaderMixin 会重写读写 NBT 的流程，
-// 需要本 mixin 在其之后应用，否则 readChunkFromNBT / writeChunkToNBT 上的扩展高度注入会被顶掉。
+// priority = 1100：SpongeForge 会在 AnvilChunkLoader 上增加 NBT 与异步保存钩子；
+// 本 mixin 在这些钩子之后应用，保证扩展高度处理仍覆盖最终方法体。
 @Mixin(value = AnvilChunkLoader.class, priority = 1100)
 public abstract class MixinAnvilChunkLoader {
 
@@ -71,24 +71,27 @@ public abstract class MixinAnvilChunkLoader {
             ThreadLocal.withInitial(() -> false);
 
     /**
-     * 上游合并：每次进入都刷新 ctx，并用 Math.max(0, ...) 防止异常
-     * 跳过 RETURN 处理器导致计数卡死（旧实现只在嵌套深度为 0 时刷新）。
+     * Keep the read context scoped to this invocation. Nested reads restore their caller's
+     * context, and exceptions cannot leave a stale dimension in a pooled IO thread.
      */
-    @Inject(method = "readChunkFromNBT", at = @At("HEAD"))
-    private void depthsupdate$startRead(World worldIn, NBTTagCompound compound, CallbackInfoReturnable<Chunk> cir) {
+    @WrapMethod(method = "readChunkFromNBT")
+    private Chunk depthsupdate$withReadContext(World worldIn, NBTTagCompound compound,
+            Operation<Chunk> original) {
+        int previousDepth = Math.max(0, depthsupdate$nestingLevel.get());
+        HeightContext previousContext = depthsupdate$ctx.get();
         depthsupdate$ctx.set(HeightManager.get(worldIn));
-        depthsupdate$nestingLevel.set(Math.max(0, depthsupdate$nestingLevel.get()) + 1);
-    }
+        depthsupdate$nestingLevel.set(previousDepth + 1);
 
-    @Inject(method = "readChunkFromNBT", at = @At("RETURN"))
-    private void depthsupdate$endRead(World worldIn, NBTTagCompound compound, CallbackInfoReturnable<Chunk> cir) {
-        int depth = depthsupdate$nestingLevel.get() - 1;
-
-        if (depth <= 0) {
-            depthsupdate$ctx.remove();
-            depthsupdate$nestingLevel.remove();
-        } else {
-            depthsupdate$nestingLevel.set(depth);
+        try {
+            return original.call(worldIn, compound);
+        } finally {
+            if (previousDepth == 0) {
+                depthsupdate$ctx.remove();
+                depthsupdate$nestingLevel.remove();
+            } else {
+                depthsupdate$ctx.set(previousContext);
+                depthsupdate$nestingLevel.set(previousDepth);
+            }
         }
     }
 
@@ -151,11 +154,21 @@ public abstract class MixinAnvilChunkLoader {
      */
     @Inject(method = "readChunkFromNBT", at = @At("RETURN"))
     private void depthsupdate$convertOldWorld(World worldIn, NBTTagCompound compound, CallbackInfoReturnable<Chunk> cir) {
-        // 重入保护：recomputeBlockLight 会把 World 传给 getLightValue/getLightOpacity，
-        // 凿子(Chisels & Bits)等方块的实现会在其中调用 world.getBlockState()，触发
-        // 同步加载新区块，从而重入 readChunkFromNBT -> convertOldWorld -> recomputeBlockLight，
-        // 造成无限递归（StackOverflowError）。嵌套加载的区块本次不做转换，返回后由上层
-        // 继续，待其真正以顶层身份加载时再完成转换。
+        Chunk chunk = cir.getReturnValue();
+        if (chunk == null) {
+            return;
+        }
+
+        // Restore the expanded array and persisted marker for every disk-loaded chunk,
+        // including when conversion is disabled. The provider uses this transient flag
+        // to avoid treating an old disk chunk as freshly generated terrain.
+        chunk.getBlockStorageArray();
+        ChunkCarveMarker access = (ChunkCarveMarker) (Object) chunk;
+        access.depthsupdate$setLoadedFromDisk(true);
+        access.depthsupdate$setCarved(compound.getBoolean(DEPTHSUPDATE_CARVED_TAG));
+
+        // Reentrant reads caused by block callbacks are recorded above but not converted
+        // inside the active conversion stack.
         if (depthsupdate$converting.get()) {
             return;
         }
@@ -169,25 +182,6 @@ public abstract class MixinAnvilChunkLoader {
             return;
         }
 
-        Chunk chunk = cir.getReturnValue();
-        if (chunk == null) {
-            return;
-        }
-
-        // 原版 readChunkFromNBT 结尾会用 `new ExtendedBlockStorage[16]` 新建一个 16 长的数组
-        // （字节码 86: bipush 16 / istore 7，90: bipush 16 / anewarray）并覆盖构造器里已扩容的
-        // storageArrays。而下面只要命中 isCarved() 就会提前 return，唯一还能扩容的
-        // getBlockStorageArray() 就再也不会被调用 —— 结果是磁盘加载的区块数组停在 16 长：
-        // y<0 的 toStorageIndex 得到 25 越界，get 返回空气（实体坠落）、set 返回 null
-        // （/setblock 报 commands.setblock.failed）。
-        // 这里在提前 return 之前先调用一次 getBlockStorageArray()，触发 MixinChunk 的
-        // depthsupdate$onGetStorageArray -> ensureStorageArrayCapacity 把容量补回 29。
-        chunk.getBlockStorageArray();
-
-        // Restore the persisted deep-carve marker before anything else can look at it.
-        ChunkCarveMarker access = (ChunkCarveMarker) (Object) chunk;
-        access.depthsupdate$setCarved(compound.getBoolean(DEPTHSUPDATE_CARVED_TAG));
-
         HeightContext ctx = HeightManager.get(worldIn);
 
         // Only proceed if we need to fill below Y=0
@@ -195,31 +189,37 @@ public abstract class MixinAnvilChunkLoader {
             return;
         }
 
-        // Already deep-filled and carved in a previous visit: nothing to do. Re-running
-        // the carve here would delete any block the player placed along a cave path,
-        // because to the carver such a block is indistinguishable from the stone the
-        // fill originally produced. Skipping is what makes deep terrain stable across
-        // save/reload.
+        // A persisted marker means conversion already finalized this chunk. Re-running
+        // the carver could delete player blocks placed along its cave paths.
         if (access.depthsupdate$isCarved()) {
             return;
         }
 
         depthsupdate$converting.set(true);
         try {
-            // 区块里已经有y<0方块（早前版本转换过，或本模组生成过）时不重新填深。
-            // 挖掘只在本区块从未被本逻辑处理过时执行一次（见上面的 carved 守卫）：
-            // 重新挖掘会把玩家沿洞穴路径放置的方块当作填充生成的石头挖掉。
+            // 已有任何深层方块都说明该区块可能已由旧版转换、扩展世界生成器或玩家编辑。
+            // 不再填充，也不运行洞穴雕刻，避免覆盖已有建筑；将其记为已处理以阻止生成后处理重跑。
             boolean hasDeepBlocks = depthsupdate$hasBlocksInChunkBelowY0(chunk, ctx);
 
-            if (!hasDeepBlocks) {
-                // 检查区块是否非空
-                if (!depthsupdate$hasNonEmptyChunk(chunk)) {
-                    return;
-                }
-
-                // Fill below Y=0 with appropriate blocks
-                depthsupdate$fillBelowY0(chunk, worldIn, ctx);
+            if (hasDeepBlocks) {
+                access.depthsupdate$setCarved(true);
+                chunk.markDirty();
+                return;
             }
+
+            // 检查区块是否非空
+            if (!depthsupdate$hasNonEmptyChunk(chunk)) {
+                return;
+            }
+
+            // Create a full save backup outside the world directory before changing blocks.
+            if (DepthsUpdateConfig.heightExtension.backupBeforeOldWorldConversion) {
+                OldWorldConversionBackup.ensureBackup(
+                        worldIn.getSaveHandler().getWorldDirectory().toPath());
+            }
+
+            // Fill below Y=0 with appropriate blocks.
+            depthsupdate$fillBelowY0(chunk, worldIn, ctx);
 
             // Old world chunks were generated back when caves only carved down to ~Y=4-8, so
             // the deep slab below was solid stone with no caves. Re-run the cave network over
@@ -228,9 +228,8 @@ public abstract class MixinAnvilChunkLoader {
             // converted y=0..5 bedrock backstop (the old caves bottomed out at that bedrock,
             // and the deep pass has to open that band for the deep caves to reach them);
             // Y>=6 keeps whatever caves the old world already has, never re-carved here.
-            boolean carved = false;
             if (DepthsUpdateConfig.heightExtension.carveOldStyleDeepCaves) {
-                carved = OldStyleDeepCaveCarver.carve(worldIn, chunk.x, chunk.z,
+                OldStyleDeepCaveCarver.carve(worldIn, chunk.x, chunk.z,
                         new ChunkPrimerAdapter(chunk, ctx), ctx, 6);
             }
 
@@ -239,20 +238,13 @@ public abstract class MixinAnvilChunkLoader {
             // repeated either.
             access.depthsupdate$setCarved(true);
 
-            // Only refresh light when something actually changed (fresh conversion, or an
-            // upgrade carve that dug new caves).
-            if (carved) {
-                // Recompute heightmap and skylight after conversion
-                chunk.generateSkylightMap();
-
-                // generateSkylightMap() only rebuilds sky light. The old lava band emitted
-                // block light (level 15) whose values are still cached in the section light
-                // arrays, so without this step a large bright blob lingers where the lava was.
-                // Rebuild block light from the emitters that are still in the chunk.
-                depthsupdate$recomputeBlockLight(chunk, worldIn, ctx);
-            }
+            // Filling always changes deep sections and can clear the old lava band, even
+            // when the optional carver finds no caves. Refresh both sky and block light.
+            chunk.generateSkylightMap();
+            depthsupdate$clearConvertedBlockLight(chunk);
+            chunk.markDirty();
         } finally {
-            depthsupdate$converting.set(false);
+            depthsupdate$converting.remove();
         }
     }
 
@@ -317,7 +309,7 @@ public abstract class MixinAnvilChunkLoader {
             if (storageIdx < 0 || storageIdx >= storageArrays.length) continue;
 
             ExtendedBlockStorage section = storageArrays[storageIdx];
-            if (section == Chunk.NULL_BLOCK_STORAGE) {
+            if (section == null || section == Chunk.NULL_BLOCK_STORAGE) {
                 section = new ExtendedBlockStorage(by >> 4 << 4, hasSkyLight);
                 storageArrays[storageIdx] = section;
             }
@@ -338,7 +330,7 @@ public abstract class MixinAnvilChunkLoader {
         if (storageIdx < 0 || storageIdx >= storageArrays.length) return;
 
         ExtendedBlockStorage section = storageArrays[storageIdx];
-        if (section == Chunk.NULL_BLOCK_STORAGE) {
+        if (section == null || section == Chunk.NULL_BLOCK_STORAGE) {
             section = new ExtendedBlockStorage(y >> 4 << 4, hasSkyLight);
             storageArrays[storageIdx] = section;
         }
@@ -475,7 +467,7 @@ public abstract class MixinAnvilChunkLoader {
         if (storageIdx < 0 || storageIdx >= storageArrays.length) return;
 
         ExtendedBlockStorage section = storageArrays[storageIdx];
-        if (section == Chunk.NULL_BLOCK_STORAGE) {
+        if (section == null || section == Chunk.NULL_BLOCK_STORAGE) {
             section = new ExtendedBlockStorage(y >> 4 << 4, hasSkyLight);
             storageArrays[storageIdx] = section;
         }
@@ -527,7 +519,7 @@ public abstract class MixinAnvilChunkLoader {
         int storageIdx = ctx.toStorageIndex(y - 1);
         if (storageIdx >= 0 && storageIdx < storageArrays.length) {
             ExtendedBlockStorage belowSection = storageArrays[storageIdx];
-            if (belowSection != Chunk.NULL_BLOCK_STORAGE) {
+            if (belowSection != null && belowSection != Chunk.NULL_BLOCK_STORAGE) {
                 IBlockState belowState = belowSection.get(bx, (y - 1) & 15, bz);
                 return belowState.getBlock() == targetBlock ||
                        (targetBlock == net.minecraft.init.Blocks.LAVA && belowState.getBlock() == net.minecraft.init.Blocks.FLOWING_LAVA) ||
@@ -542,11 +534,15 @@ public abstract class MixinAnvilChunkLoader {
      */
     @Unique
     private boolean depthsupdate$hasBlocksInSection(ExtendedBlockStorage section) {
-        // Sample a few blocks to check if the section is actually populated
-        // This is more efficient than checking all 4096 blocks
-        for (int x = 0; x < 16; x += 4) {
-            for (int y = 0; y < 16; y += 4) {
-                for (int z = 0; z < 16; z += 4) {
+        if (section == null || section == Chunk.NULL_BLOCK_STORAGE || section.isEmpty()) {
+            return false;
+        }
+
+        // Scan all cells. Sparse player-built blocks must not be missed, or conversion
+        // could refill over them as if the deep section were empty.
+        for (int x = 0; x < 16; x++) {
+            for (int y = 0; y < 16; y++) {
+                for (int z = 0; z < 16; z++) {
                     if (section.get(x, y, z).getBlock() != net.minecraft.init.Blocks.AIR) {
                         return true;
                     }
@@ -563,11 +559,12 @@ public abstract class MixinAnvilChunkLoader {
     private boolean depthsupdate$verifyOldWorldBlocks(Chunk chunk, HeightContext ctx) {
         // Check if the chunk actually extends below Y=0
         // This prevents false positives when chunks are generated with vanilla format but should be extended
-        for (int y = ctx.minY(); y < 0; y++) {
+        for (int y = ctx.minY(); y < 0; y += 16) {
             int storageIdx = ctx.toStorageIndex(y);
             if (storageIdx >= 0 && storageIdx < chunk.getBlockStorageArray().length) {
                 ExtendedBlockStorage section = chunk.getBlockStorageArray()[storageIdx];
-                if (section != Chunk.NULL_BLOCK_STORAGE && depthsupdate$hasBlocksInSection(section)) {
+                if (section != null && section != Chunk.NULL_BLOCK_STORAGE
+                        && depthsupdate$hasBlocksInSection(section)) {
                     return true; // This is actually an extended world with blocks below Y=0
                 }
             }
@@ -576,7 +573,8 @@ public abstract class MixinAnvilChunkLoader {
         // If we're checking an old world conversion, ensure there are actual blocks in Y=0-255
         ExtendedBlockStorage[] storageArrays = chunk.getBlockStorageArray();
         for (int i = 0; i < 16; i++) {
-            if (storageArrays[i] != Chunk.NULL_BLOCK_STORAGE && depthsupdate$hasBlocksInSection(storageArrays[i])) {
+            if (storageArrays[i] != null && storageArrays[i] != Chunk.NULL_BLOCK_STORAGE
+                    && depthsupdate$hasBlocksInSection(storageArrays[i])) {
                 return true;
             }
         }
@@ -594,7 +592,7 @@ public abstract class MixinAnvilChunkLoader {
         // Check if there are old world sections (Y=0-255) with actual blocks
         boolean hasOldWorldData = false;
         for (int i = 0; i < 16; i++) {
-            if (storageArrays[i] != Chunk.NULL_BLOCK_STORAGE &&
+            if (storageArrays[i] != null && storageArrays[i] != Chunk.NULL_BLOCK_STORAGE &&
                 depthsupdate$hasBlocksInSection(storageArrays[i])) {
                 hasOldWorldData = true;
                 break;
@@ -607,11 +605,12 @@ public abstract class MixinAnvilChunkLoader {
 
         // Check if there are already blocks in the extended range
         // If there are blocks below Y=0, then this is already an extended world
-        for (int y = ctx.minY(); y < 0; y++) {
+        for (int y = ctx.minY(); y < 0; y += 16) {
             int storageIdx = ctx.toStorageIndex(y);
             if (storageIdx >= 0 && storageIdx < storageArrays.length) {
                 ExtendedBlockStorage section = storageArrays[storageIdx];
-                if (section != Chunk.NULL_BLOCK_STORAGE && depthsupdate$hasBlocksInSection(section)) {
+                if (section != null && section != Chunk.NULL_BLOCK_STORAGE
+                        && depthsupdate$hasBlocksInSection(section)) {
                     return false; // Already has extended data, no conversion needed
                 }
             }
@@ -635,7 +634,7 @@ public abstract class MixinAnvilChunkLoader {
         int storageIdx = ctx.toStorageIndex(y + 1);
         if (storageIdx >= 0 && storageIdx < storageArrays.length) {
             ExtendedBlockStorage aboveSection = storageArrays[storageIdx];
-            if (aboveSection == Chunk.NULL_BLOCK_STORAGE) {
+            if (aboveSection == null || aboveSection == Chunk.NULL_BLOCK_STORAGE) {
                 // Create section if it doesn't exist
                 aboveSection = new ExtendedBlockStorage((y + 1) >> 4 << 4, worldIn.provider.hasSkyLight());
                 storageArrays[storageIdx] = aboveSection;
@@ -667,7 +666,7 @@ public abstract class MixinAnvilChunkLoader {
         ExtendedBlockStorage[] storageArrays = chunk.getBlockStorageArray();
 
         // 检查该区块是否有y<0的方块
-        for (int y = ctx.minY(); y < 0; y++) {
+        for (int y = ctx.minY(); y < 0; y += 16) {
             int storageIdx = ctx.toStorageIndex(y);
 
             if (storageIdx < 0 || storageIdx >= storageArrays.length) {
@@ -706,188 +705,22 @@ public abstract class MixinAnvilChunkLoader {
         return false;
     }
 
-    /**
-     * Rebuilds the block light (EnumSkyBlock.BLOCK) for the sections the old-world
-     * conversion touched (every section at Y&lt;=0: the freshly filled stone and the
-     * former lava band). Block light cannot be recomputed through World here because
-     * readChunkFromNBT runs before the chunk (and its neighbours) are in the world,
-     * so we flood-fill the section light arrays directly, seeded from every
-     * light-emitting block still present in the chunk. Remaining lava / glowstone /
-     * torches keep their light while the stale glow left by the removed lava is
-     * cleared.
-     */
+    /** Clear stale block light in sections changed by conversion; the chunk provider reseeds emitters after load. */
     @Unique
-    private static void depthsupdate$recomputeBlockLight(Chunk chunk, World worldIn, HeightContext ctx) {
-        ExtendedBlockStorage[] storageArrays = chunk.getBlockStorageArray();
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-
-        // 1) Drop stale block light in every section the conversion rewrote:
-        //    the negative sections (now solid stone) and section Y=0 (former lava band).
-        for (ExtendedBlockStorage section : storageArrays) {
-            if (section == null) {
+    private static void depthsupdate$clearConvertedBlockLight(Chunk chunk) {
+        for (ExtendedBlockStorage section : chunk.getBlockStorageArray()) {
+            if (section == null || section == Chunk.NULL_BLOCK_STORAGE || section.getYLocation() > 0) {
                 continue;
             }
 
-            if (section.getYLocation() <= 0) {
-                // setBlockLight is the mapping-stable way to touch the light array
-                // (getBlocklightArray() is not uniformly available across mappings).
-                for (int lx = 0; lx < 16; ++lx) {
-                    for (int ly = 0; ly < 16; ++ly) {
-                        for (int lz = 0; lz < 16; ++lz) {
-                            section.setBlockLight(lx, ly, lz, 0);
-                        }
+            for (int x = 0; x < 16; ++x) {
+                for (int y = 0; y < 16; ++y) {
+                    for (int z = 0; z < 16; ++z) {
+                        section.setBlockLight(x, y, z, 0);
                     }
                 }
             }
         }
-
-        // 2) Seed a flood fill from every remaining light-emitting block in the chunk.
-        java.util.ArrayDeque<Long> queue = new java.util.ArrayDeque<>();
-        int chunkX = chunk.x << 4;
-        int chunkZ = chunk.z << 4;
-
-        for (int lx = 0; lx < 16; ++lx) {
-            for (int lz = 0; lz < 16; ++lz) {
-                pos.setPos(chunkX + lx, 0, chunkZ + lz);
-
-                // Walk only the storage sections that exist, high to low. The previous
-                // implementation scanned every Y from ctx.minY() to ctx.maxY() for each
-                // of the 256 columns (~330-460 lookups per column, times 256, on the
-                // server thread for every chunk load), even though the world height is
-                // mostly null/empty sections. Sections holding no blocks cannot contain a
-                // light emitter, so iterating them directly is equivalent and far cheaper.
-                for (int storageIdx = storageArrays.length - 1; storageIdx >= 0; --storageIdx) {
-                    ExtendedBlockStorage section = storageArrays[storageIdx];
-
-                    if (section == null || section == Chunk.NULL_BLOCK_STORAGE || section.isEmpty()) {
-                        continue;
-                    }
-
-                    int sectionY = section.getYLocation();
-
-                    for (int ly = 15; ly >= 0; --ly) {
-                        int y = sectionY + ly;
-
-                        if (y < ctx.minY() || y >= ctx.maxY()) {
-                            continue;
-                        }
-
-                        pos.setPos(pos.getX(), y, pos.getZ());
-                        int light = section.get(lx, ly, lz).getLightValue(worldIn, pos);
-
-                        if (light <= 0) {
-                            continue;
-                        }
-
-                        int current = section.getBlockLight(lx, ly, lz);
-
-                        if (light > current) {
-                            section.setBlockLight(lx, ly, lz, light);
-                        }
-
-                        // Always seed the flood with the block's own emission so its light can
-                        // still reach the cleared sections through any transparent path.
-                        queue.offer(depthsupdate$packLightPos(lx, y, lz, light));
-                    }
-                }
-            }
-        }
-
-        // 3) Flood the light through the chunk, falling off by opacity like vanilla.
-        while (!queue.isEmpty()) {
-            long key = queue.poll();
-            int x = depthsupdate$unpackX(key);
-            int y = depthsupdate$unpackY(key);
-            int z = depthsupdate$unpackZ(key);
-            int light = depthsupdate$unpackLight(key);
-
-            for (EnumFacing facing : EnumFacing.VALUES) {
-                int nx = x + facing.getXOffset();
-                int ny = y + facing.getYOffset();
-                int nz = z + facing.getZOffset();
-
-                // Stay inside this chunk; neighbours are handled by their own conversion.
-                if (nx < 0 || nx >= 16 || nz < 0 || nz >= 16 || ny < ctx.minY() || ny >= ctx.maxY()) {
-                    continue;
-                }
-
-                pos.setPos(chunkX + nx, ny, chunkZ + nz);
-                int opacity = chunk.getBlockState(nx, ny, nz).getLightOpacity(worldIn, pos);
-
-                if (opacity >= 15) {
-                    continue; // opaque block: light cannot pass through
-                }
-
-                int candidate = light - (opacity > 0 ? opacity : 1);
-
-                if (candidate <= 0) {
-                    continue;
-                }
-
-                int current = depthsupdate$blockLightAt(storageArrays, ctx, nx, ny, nz);
-
-                if (candidate > current) {
-                    depthsupdate$setBlockLightAt(storageArrays, ctx, nx, ny, nz, candidate);
-                    worldIn.notifyLightSet(pos);
-                    queue.offer(depthsupdate$packLightPos(nx, ny, nz, candidate));
-                }
-            }
-        }
-    }
-
-    @Unique
-    private static int depthsupdate$blockLightAt(ExtendedBlockStorage[] storageArrays, HeightContext ctx,
-                                                 int x, int y, int z) {
-        int idx = ctx.toStorageIndex(y);
-
-        if (idx < 0 || idx >= storageArrays.length) {
-            return 0;
-        }
-
-        ExtendedBlockStorage section = storageArrays[idx];
-        return section == null ? 0 : section.getBlockLight(x & 15, y & 15, z & 15);
-    }
-
-    @Unique
-    private static void depthsupdate$setBlockLightAt(ExtendedBlockStorage[] storageArrays, HeightContext ctx,
-                                                     int x, int y, int z, int light) {
-        int idx = ctx.toStorageIndex(y);
-
-        if (idx < 0 || idx >= storageArrays.length) {
-            return;
-        }
-
-        ExtendedBlockStorage section = storageArrays[idx];
-
-        if (section != null) {
-            section.setBlockLight(x & 15, y & 15, z & 15, light);
-        }
-    }
-
-    @Unique
-    private static long depthsupdate$packLightPos(int x, int y, int z, int light) {
-        return ((long) x << 52) | ((long) (y & 0xFFFFF) << 28) | ((long) z << 8) | (light & 0xF);
-    }
-
-    @Unique
-    private static int depthsupdate$unpackX(long key) {
-        return (int) ((key >> 52) & 15);
-    }
-
-    @Unique
-    private static int depthsupdate$unpackY(long key) {
-        int y = (int) ((key >> 28) & 0xFFFFF);
-        return (y & 0x80000) != 0 ? y - 0x100000 : y; // sign-extend the 20-bit field
-    }
-
-    @Unique
-    private static int depthsupdate$unpackZ(long key) {
-        return (int) ((key >> 8) & 15);
-    }
-
-    @Unique
-    private static int depthsupdate$unpackLight(long key) {
-        return (int) (key & 0xF);
     }
 
 }

@@ -86,7 +86,7 @@ public class BlockBigDripleafStem extends Block implements IGrowable {
         Block upBlock = upState.getBlock();
         Block downBlock = downState.getBlock();
 
-        boolean canStayDown = downBlock == this || downState.isSideSolid(worldIn, pos.down(), EnumFacing.UP) || downBlock == Blocks.DIRT || downBlock == Blocks.GRASS || downBlock == Blocks.CLAY || downBlock == Blocks.FARMLAND;
+        boolean canStayDown = downBlock == this || downBlock == Blocks.DIRT || downBlock == Blocks.GRASS || downBlock == Blocks.CLAY || downBlock == Blocks.FARMLAND || downBlock == PlantRegistry.moss_block;
         boolean canStayUp = upBlock == this || (PlantRegistry.big_dripleaf != null && upBlock == PlantRegistry.big_dripleaf);
 
         return canStayDown && canStayUp;
@@ -148,17 +148,13 @@ public class BlockBigDripleafStem extends Block implements IGrowable {
     @Override
     public void grow(World worldIn, Random rand, BlockPos pos, IBlockState state) {
         BlockPos headPos = findHead(worldIn, pos);
-        if (headPos != null) {
-            BlockPos placePos = headPos.up();
+        if (!worldIn.isRemote && headPos != null && worldIn.isValid(headPos.up()) && worldIn.isAirBlock(headPos.up())) {
             IBlockState headState = worldIn.getBlockState(headPos);
-            EnumFacing facing = headState.getProperties().containsKey(FACING) ? headState.getValue(FACING) : state.getValue(FACING);
-
-            worldIn.setBlockState(headPos, this.getDefaultState().withProperty(FACING, facing), 3);
-            worldIn.setBlockState(placePos, headState, 3);
+            ((BlockBigDripleaf) PlantRegistry.big_dripleaf).grow(worldIn, rand, headPos, headState);
         }
     }
 
-    private BlockPos findHead(World worldIn, BlockPos pos) {
+    public BlockPos findHead(World worldIn, BlockPos pos) {
         BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos(pos);
 
         for (int i = 0; i < 256; i++) {

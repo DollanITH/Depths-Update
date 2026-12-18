@@ -94,7 +94,7 @@ public class BlockBigDripleaf extends Block implements IGrowable {
         IBlockState downState = worldIn.getBlockState(pos.down());
         Block downBlock = downState.getBlock();
 
-        return downBlock == this || (PlantRegistry.big_dripleaf_stem != null && downBlock == PlantRegistry.big_dripleaf_stem) || downState.isSideSolid(worldIn, pos.down(), EnumFacing.UP) || downBlock == Blocks.DIRT || downBlock == Blocks.GRASS || downBlock == Blocks.CLAY || downBlock == Blocks.FARMLAND;
+        return downBlock == PlantRegistry.big_dripleaf_stem || downBlock == Blocks.DIRT || downBlock == Blocks.GRASS || downBlock == Blocks.CLAY || downBlock == Blocks.FARMLAND || downBlock == PlantRegistry.moss_block;
     }
 
     @Override
@@ -229,9 +229,12 @@ public class BlockBigDripleaf extends Block implements IGrowable {
     public void grow(World worldIn, Random rand, BlockPos pos, IBlockState state) {
         BlockPos upPos = pos.up();
 
-        if (worldIn.isAirBlock(upPos) && PlantRegistry.big_dripleaf_stem != null) {
-            worldIn.setBlockState(pos, PlantRegistry.big_dripleaf_stem.getDefaultState().withProperty(FACING, state.getValue(FACING)), 3);
-            worldIn.setBlockState(upPos, state, 3);
+        if (!worldIn.isRemote && worldIn.isValid(upPos) && worldIn.isAirBlock(upPos) && PlantRegistry.big_dripleaf_stem != null) {
+            IBlockState newHead = this.getDefaultState().withProperty(FACING, state.getValue(FACING));
+            if (worldIn.setBlockState(upPos, newHead, 2)) {
+                worldIn.setBlockState(pos, PlantRegistry.big_dripleaf_stem.getDefaultState().withProperty(FACING, state.getValue(FACING)), 3);
+                worldIn.notifyNeighborsOfStateChange(upPos, this, false);
+            }
         }
     }
 

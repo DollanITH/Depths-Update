@@ -101,12 +101,23 @@ public final class HeightManager {
             int lavaLevel = cfg.lavaLevel;
             int voidDamageLevel = cfg.voidDamageLevel;
 
+            HeightContext globalContext = new HeightContext(globalMinY, globalMaxY,
+                    lavaLevel, voidDamageLevel, seaLevel);
+
+            if (globalContext.totalStorageSections() > MAX_STORAGE_SECTIONS) {
+                LOGGER.error("Global height range ({}, {}) requires {} storage sections, exceeding the {}-section "
+                                + "chunk packet limit. Falling back to the safe default range [-64, 400).",
+                        globalMinY, globalMaxY, globalContext.totalStorageSections(), MAX_STORAGE_SECTIONS);
+                globalMinY = -64;
+                globalMaxY = 400;
+            }
+
             if (lavaLevel < globalMinY) {
                 LOGGER.error("lavaLevel ({}) must be greater than globalMinY ({})!", lavaLevel, globalMinY);
                 lavaLevel = globalMinY + 11;
             }
 
-            HeightContext globalContext = new HeightContext(globalMinY, globalMaxY, lavaLevel, voidDamageLevel, seaLevel);
+            globalContext = new HeightContext(globalMinY, globalMaxY, lavaLevel, voidDamageLevel, seaLevel);
 
             Map<Integer, HeightContext> newContexts = new HashMap<>();
             HeightContext largest = globalContext;
@@ -127,8 +138,6 @@ public final class HeightManager {
                     largest = ctx;
                 }
             }
-
-            verifyContextsDoNotOverflowSectionMask(newContexts, globalContext);
 
             // Publish atomically: build the direct-index table, then swap both references.
             HeightContext[] table = buildDimensionTable(newContexts);
@@ -178,29 +187,6 @@ public final class HeightManager {
      * loud error naming the offending dimension instead of silently corrupting chunks.
      */
     private static final int MAX_STORAGE_SECTIONS = 31;
-
-    private static void verifyContextsDoNotOverflowSectionMask(Map<Integer, HeightContext> newContexts,
-                                                               HeightContext globalContext) {
-        for (Map.Entry<Integer, HeightContext> entry : newContexts.entrySet()) {
-            HeightContext ctx = entry.getValue();
-
-            if (ctx.totalStorageSections() > MAX_STORAGE_SECTIONS) {
-                LOGGER.error("Dimension {} requests {} storage sections (minY={}, maxY={}), but the chunk protocol "
-                                + "can only address {}. Sections at index >= {} are never sent to the client, which "
-                                + "shows up as missing/holes in the world at those heights. Reduce globalMinY/maxY "
-                                + "or the per-dimension override so that (maxY - minY) / 16 + 16 <= {}.",
-                        entry.getKey(), ctx.totalStorageSections(), ctx.minY(), ctx.maxY(),
-                        MAX_STORAGE_SECTIONS, MAX_STORAGE_SECTIONS, MAX_STORAGE_SECTIONS);
-            }
-        }
-
-        if (!newContexts.containsValue(globalContext) && globalContext.totalStorageSections() > MAX_STORAGE_SECTIONS) {
-            LOGGER.error("The global height range requests {} storage sections (minY={}, maxY={}), but the chunk "
-                            + "protocol can only address {}.",
-                    globalContext.totalStorageSections(), globalContext.minY(), globalContext.maxY(),
-                    MAX_STORAGE_SECTIONS);
-        }
-    }
 
     /**
      * Ensures initialization has occurred. Safe to call from early mixin code.
@@ -359,6 +345,14 @@ public final class HeightManager {
             }
 
             HeightContext ctx = new HeightContext(minY, maxY, lava, voidDmg, defaultSeaLevel);
+
+            if (ctx.totalStorageSections() > MAX_STORAGE_SECTIONS) {
+                LOGGER.error("Override for dim {} requests {} storage sections (minY={}, maxY={}), exceeding the "
+                                + "{}-section chunk packet limit. Keeping the prior dimension configuration.",
+                        dimId, ctx.totalStorageSections(), minY, maxY, MAX_STORAGE_SECTIONS);
+                return;
+            }
+
             map.put(dimId, ctx);
             LOGGER.info("Registered height override for dimension {}: {}", dimId, ctx);
         } catch (NumberFormatException e) {

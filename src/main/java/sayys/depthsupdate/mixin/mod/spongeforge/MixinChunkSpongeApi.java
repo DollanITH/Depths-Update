@@ -24,7 +24,8 @@ import sayys.depthsupdate.core.HeightManager;
  *   <li>无法在 y&lt;0 / y&gt;255 放置方块（{@code setBlock} 前先抛 PositionOutOfBoundsException）；</li>
  *   <li>交互时服务端把该方块当作空气，客户端随即抹掉这个"假方块"。</li>
  * </ul>
- * 这里按该 chunk 所属世界的 {@link HeightContext} 返回真实 Y 边界，并放行扩展高度范围。
+ * 这里按该 chunk 所属世界的 {@link HeightContext} 返回真实边界，并只放行该 chunk
+ * 实际覆盖的扩展坐标。
  * <p>
  * 注意 SpongeForge 这几个方法内部有缓存字段（api$blockMin / api$blockMax），首次调用时通过
  * SpongeChunkLayout.forceToWorld() 计算并缓存。HEAD 注入直接返回扩展高度范围，绕过缓存计算。
@@ -40,6 +41,13 @@ public abstract class MixinChunkSpongeApi {
     private HeightContext depthsupdate$ctx() {
         World world = ((Chunk) (Object) this).getWorld();
         return world == null ? HeightContext.VANILLA : HeightManager.get(world);
+    }
+
+    @Unique
+    private boolean depthsupdate$containsBlock(Chunk chunk, HeightContext ctx, int x, int y, int z) {
+        return x >= (chunk.x << 4) && x < ((chunk.x + 1) << 4)
+                && y >= ctx.minY() && y < ctx.maxY()
+                && z >= (chunk.z << 4) && z < ((chunk.z + 1) << 4);
     }
 
     @Inject(method = "getBlockMin", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
@@ -68,8 +76,12 @@ public abstract class MixinChunkSpongeApi {
         if (!ctx.isExtended()) {
             return;
         }
-        // 放行扩展 Y 范围；X/Z 仍在本 chunk 内由原版 getBlockState/setBlockState 的 &15 兜底。
-        ci.cancel();
+        Chunk self = (Chunk) (Object) this;
+        if (depthsupdate$containsBlock(self, ctx, x, y, z)) {
+            // Sponge's default range has a fixed 0..255 Y bound. Bypass it only after
+            // verifying the full X/Y/Z coordinate against this chunk's expanded bounds.
+            ci.cancel();
+        }
     }
 
     @Inject(method = "containsBlock", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
@@ -78,6 +90,7 @@ public abstract class MixinChunkSpongeApi {
         if (!ctx.isExtended()) {
             return;
         }
-        cir.setReturnValue(true);
+        Chunk self = (Chunk) (Object) this;
+        cir.setReturnValue(depthsupdate$containsBlock(self, ctx, x, y, z));
     }
 }

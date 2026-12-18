@@ -178,7 +178,7 @@ public class BlockSmallDripleaf extends BlockBush implements IGrowable, IShearab
         if (PlantRegistry.big_dripleaf == null || PlantRegistry.big_dripleaf_stem == null) return;
 
         while(mpos.getY() < targetHeadY) {
-            worldIn.setBlockState(mpos, PlantRegistry.big_dripleaf_stem.getDefaultState().withProperty(BlockHorizontal.FACING, facing), 3);
+            worldIn.setBlockState(mpos, PlantRegistry.big_dripleaf_stem.getDefaultState().withProperty(BlockHorizontal.FACING, facing), 2);
             mpos.move(EnumFacing.UP);
         }
 

@@ -5,7 +5,7 @@ import net.minecraft.world.World;
 import javax.annotation.Nullable;
 
 /**
- * 记录"当前线程正在为哪个维度生成区块/ChunkPrimer"。
+ * 记录"当前线程正在为哪个维度生成区块/ChunkPrimer"及该世界实际适用的高度上下文。
  *
  * <h2>为什么需要它</h2>
  * 生成管线里有若干位置<b>拿不到 {@link World}</b>，却被硬性要求按维度计算高度范围：
@@ -52,6 +52,17 @@ public final class ChunkGenContext {
     /** 每线程一份的维度栈（直接存维度 ID）。 */
     private static final ThreadLocal<int[]> STACK = ThreadLocal.withInitial(() -> new int[8]);
 
+    /**
+     * 每线程一份的有效高度上下文栈。
+     *
+     * <p>必须在 push(World) 时通过 {@link HeightManager#get(World)} 解析，而不能只在
+     * 静态 ChunkPrimer 路径中按维度 ID 重新查找：后者会绕过世界类型过滤，让维度 0
+     * 的超平坦/调试世界误用 Overworld 的扩展索引布局，可能使结构导入等使用固定大小
+     * ChunkPrimer 缓冲区的代码发生数组越界。
+     */
+    private static final ThreadLocal<HeightContext[]> CONTEXT_STACK =
+            ThreadLocal.withInitial(() -> new HeightContext[8]);
+
     /** 当前栈深度。 */
     private static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
 
@@ -64,6 +75,7 @@ public final class ChunkGenContext {
     public static void push(@Nullable World world) {
         int depth = DEPTH.get();
         int[] stack = STACK.get();
+        HeightContext[] contextStack = CONTEXT_STACK.get();
 
         if (depth >= stack.length) {
             int[] grown = new int[stack.length * 2];
@@ -72,8 +84,18 @@ public final class ChunkGenContext {
             stack = grown;
         }
 
+        if (depth >= contextStack.length) {
+            HeightContext[] grown = new HeightContext[contextStack.length * 2];
+            System.arraycopy(contextStack, 0, grown, 0, contextStack.length);
+            CONTEXT_STACK.set(grown);
+            contextStack = grown;
+        }
+
         // 直接存维度 ID（下界是 -1，合法且可表示）。
         stack[depth] = world == null ? NO_DIMENSION : world.provider.getDimension();
+        // 保存经过世界类型门控后的结果，让静态索引调用与 HeightManager.get(world) 一致。
+        // null world 保留为空槽，使 currentOr(fallback) 延续原有兜底语义。
+        contextStack[depth] = world == null ? null : HeightManager.get(world);
         DEPTH.set(depth + 1);
     }
 
@@ -82,7 +104,23 @@ public final class ChunkGenContext {
         int depth = DEPTH.get();
 
         if (depth > 0) {
-            DEPTH.set(depth - 1);
+            int newDepth = depth - 1;
+            CONTEXT_STACK.get()[newDepth] = null;
+            DEPTH.set(newDepth);
+        }
+    }
+
+    /** Current nesting depth, for exception-safe scopes around generation calls. */
+    public static int depth() {
+        return DEPTH.get();
+    }
+
+    /** Removes any generation frames left above {@code targetDepth}. */
+    public static void popToDepth(int targetDepth) {
+        int target = Math.max(0, targetDepth);
+
+        while (DEPTH.get() > target) {
+            pop();
         }
     }
 
@@ -98,35 +136,41 @@ public final class ChunkGenContext {
     /**
      * 当前生成过程适用的高度上下文。
      *
-     * <p>有记录时返回<b>该维度的</b>上下文；没有记录时退回
+     * <p>有记录时返回入口世界经过类型过滤后的有效上下文；没有记录时退回
      * {@link HeightContext#VANILLA}（而不是 getMaxContext()，
      * 以免再次把"其它维度的范围"套到当前读写上）。
      */
     public static HeightContext current() {
-        int dim = currentDimensionId();
+        int depth = DEPTH.get();
 
-        return dim == NO_DIMENSION ? HeightContext.VANILLA : HeightManager.get(dim);
+        if (depth <= 0) {
+            return HeightContext.VANILLA;
+        }
+
+        HeightContext context = CONTEXT_STACK.get()[depth - 1];
+        return context == null ? HeightContext.VANILLA : context;
     }
 
     /**
-     * 当前生成过程适用的上下文；<b>没有记录时同样退回该维度的默认值</b>。
+     * 当前生成过程适用的上下文；有世界上下文时返回入口处解析出的有效值。
      *
      * <p>注意：{@code fallback} 只在"完全没有记录"时使用。
      * 早期版本由调用方传 {@code getMaxContext()} 作为兜底，
      * 这会在哨兵冲突/未接线时把最大维度的范围误用到当前维度上
-     * （例如把下界的索引整体偏移 64 格）。因此这里对"有维度记录但该维度未配置扩展"
-     * 的情况，一律返回 {@link HeightContext#VANILLA}，绝不返回别的维度的范围。
+     * （例如把下界的索引整体偏移 64 格）。因此只要生成入口提供了世界，始终使用
+     * 入口世界的有效上下文；超平坦/调试世界会保留原版高度，不会因维度 ID 复用
+     * Overworld 配置而套用扩展索引。
      *
      * @param fallback 仅在完全没有维度记录时使用的兜底上下文
      */
     public static HeightContext currentOr(HeightContext fallback) {
-        int dim = currentDimensionId();
+        int depth = DEPTH.get();
 
-        if (dim == NO_DIMENSION) {
+        if (depth <= 0) {
             return fallback;
         }
 
-        // ★ 有明确维度：该维度没配置扩展时返回 VANILLA，而不是别的维度。
-        return HeightManager.get(dim);
+        HeightContext context = CONTEXT_STACK.get()[depth - 1];
+        return context == null ? fallback : context;
     }
 }

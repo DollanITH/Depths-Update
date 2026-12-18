@@ -79,13 +79,13 @@ public class BlockModLeaves extends BlockLeaves {
 
     @Override
     public boolean isOpaqueCube(IBlockState state) {
-        return false;
+        return Blocks.LEAVES.isOpaqueCube(state);
     }
 
     @Override
     @SideOnly(Side.CLIENT)
     public BlockRenderLayer getRenderLayer() {
-        return BlockRenderLayer.CUTOUT_MIPPED;
+        return Blocks.LEAVES.getRenderLayer();
     }
 
     /**
@@ -106,10 +106,7 @@ public class BlockModLeaves extends BlockLeaves {
     @Override
     public boolean shouldSideBeRendered(IBlockState blockState, IBlockAccess blockAccess, BlockPos pos,
             net.minecraft.util.EnumFacing side) {
-        BlockPos neighbour = pos.offset(side);
-
-        return blockAccess.getBlockState(neighbour).getBlock() != this
-                || super.shouldSideBeRendered(blockState, blockAccess, pos, side);
+        return Blocks.LEAVES.shouldSideBeRendered(blockState, blockAccess, pos, side);
     }
 
     @Override

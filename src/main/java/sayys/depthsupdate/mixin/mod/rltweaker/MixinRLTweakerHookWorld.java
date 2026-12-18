@@ -108,7 +108,7 @@ public class MixinRLTweakerHookWorld {
 
                     ExtendedBlockStorage section = sections[index];
 
-                    if (section == Chunk.NULL_BLOCK_STORAGE) {
+                    if (section == null || section == Chunk.NULL_BLOCK_STORAGE) {
                         continue;
                     }
 

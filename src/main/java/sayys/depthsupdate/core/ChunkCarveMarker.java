@@ -16,4 +16,9 @@ public interface ChunkCarveMarker {
     boolean depthsupdate$isCarved();
 
     void depthsupdate$setCarved(boolean carved);
+
+    /** True only for a chunk reconstructed from saved NBT during the current load. */
+    boolean depthsupdate$wasLoadedFromDisk();
+
+    void depthsupdate$setLoadedFromDisk(boolean loadedFromDisk);
 }

@@ -92,6 +92,13 @@ public class DepthsUpdateConfig {
         @Config.Comment("When loading chunks from a non-extended world, fill below Y=0 with stone.")
         public boolean convertOldWorlds = true;
 
+        @Config.Name("Back Up Before Old-World Conversion")
+        @Config.Comment({
+                "Create a ZIP of the complete save outside its world directory before the first chunk is converted.",
+                "If backup creation fails, conversion stops before changing that chunk."
+        })
+        public boolean backupBeforeOldWorldConversion = true;
+
         @Config.Name("Carve Old-Style Deep Caves")
         @Config.Comment("Carve vanilla 1.12.2-style caves through the deep stone below Y=0 (both for converted old worlds and newly generated extended chunks), extending the old cave network down to the new minimum Y.")
         public boolean carveOldStyleDeepCaves = true;

@@ -41,15 +41,8 @@ import sayys.depthsupdate.core.HeightManager;
  *   <li><b>放宽传入的段筛选参数</b>（{@link #depthsupdate$widenSectionFilter}）：
  *       扩展世界下把"完整区块请求"（调用方传 65535）提升为全段掩码，
  *       使深层段的方块与光照都被打包。</li>
- *   <li><b>保持 {@code fullChunk} 的判定语义不变</b>
- *       （{@link #depthsupdate$modifyFullChunkCheck}）。</li>
+ *   <li><b>完整区块判定</b>：兼容原版 65535 和发送端的扩展掩码。</li>
  * </ol>
- *
- * <p>★ 上一次修复<b>只做了第 1 件事而删掉了第 2 件</b>：把那个用于判定
- * {@code fullChunk} 的 65535 常量一并换成了全段掩码，于是
- * {@code fullChunk = (65535 == 全段掩码)} = <b>false</b> ——
- * 完整区块被当成"部分更新"处理，客户端出现贴图图集全空、卡在
- * "Waiting for chunk..."。因此这两处必须分别对待：一个改<b>参数</b>，一个改<b>常量</b>。
  *
  * <p>{@code priority = 1100}：SpongeForge 的 SPacketChunkDataMixin 会包装区块封包构建，
  * 需在其之后应用。
@@ -65,18 +58,19 @@ public class MixinSPacketChunkData {
         depthsupdate$ctx.set(HeightManager.get(chunkIn.getWorld()));
     }
 
-    /**
-     * 保持原版的 {@code fullChunk} 判定：{@code changedSectionFilter == 65535}。
-     *
-     * <p>注意这里把常量换成 {@code ctx.fullChunkSectionMask()} —— 调用方传的仍是 65535，
-     * 因此判定结果不变（都是 false）。这样写是为了与 {@code extractChunkData} 收到的
-     * 放宽后的 filter 保持"同一套段掩码"语义，避免两处不一致。
-     */
     @ModifyConstant(method = "<init>(Lnet/minecraft/world/chunk/Chunk;I)V", constant = @Constant(intValue = 65535))
-    private int depthsupdate$modifyFullChunkCheck(int original) {
+    private int depthsupdate$fullChunkSentinel(int original, Chunk chunk, int filter) {
         HeightContext ctx = depthsupdate$ctx.get();
+        return ctx.isExtended() && filter == ctx.fullChunkSectionMask() ? filter : original;
+    }
 
-        return ctx.isExtended() ? ctx.fullChunkSectionMask() : original;
+    // The byte array is allocated before extractChunkData writes into it; both calls
+    // must use exactly the same widened filter for vanilla 65535 callers.
+    @ModifyArg(method = "<init>(Lnet/minecraft/world/chunk/Chunk;I)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/network/play/server/SPacketChunkData;calculateChunkSize(Lnet/minecraft/world/chunk/Chunk;ZI)I"),
+            index = 2)
+    private int depthsupdate$widenSizeFilter(int original) {
+        return depthsupdate$widenSectionFilter(original);
     }
 
     /**

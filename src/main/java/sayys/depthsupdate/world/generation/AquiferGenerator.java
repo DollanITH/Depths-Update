@@ -54,6 +54,7 @@ public class AquiferGenerator {
     private final double offsetZ;
 
     // Per-world Y bounds (computed from HeightContext)
+    private final HeightContext heightContext;
     private final int aquiferMinY;
     private final int aquiferMaxY;
     private final int lavaPossibleY;
@@ -80,6 +81,7 @@ public class AquiferGenerator {
 
         // Compute Y bounds from world height config
         HeightContext ctx = HeightManager.get(world);
+        this.heightContext = ctx;
         this.aquiferMinY = ctx.minY() + DEFAULT_MIN_Y_OFFSET;
         this.aquiferMaxY = Math.min(DEFAULT_MAX_Y, ctx.maxY() - 1);
         // Lava thresholds scale with negative Y range
@@ -410,10 +412,12 @@ public class AquiferGenerator {
     /**
      * Estimates the surface level (highest solid block) for a given column in the primer.
      */
-    private static int estimateSurfaceLevel(ChunkPrimer primer, int localX, int localZ) {
+    private int estimateSurfaceLevel(ChunkPrimer primer, int localX, int localZ) {
         // Scan down from a reasonable surface height
-        int minY = HeightManager.getMaxContext().minY();
-        for (int y = 80; y >= minY; y--) {
+        int minY = this.heightContext.minY();
+        int maxY = this.heightContext.maxY() - 1;
+        int startY = Math.min(80, maxY);
+        for (int y = startY; y >= minY; y--) {
             IBlockState state = primer.getBlockState(localX, y, localZ);
 
             if (state.getBlock() != Blocks.AIR && state.getBlock() != Blocks.WATER && state.getBlock() != Blocks.LAVA) {
@@ -421,7 +425,7 @@ public class AquiferGenerator {
             }
         }
 
-        return 0;
+        return Math.max(minY, Math.min(0, maxY));
     }
 
     // Grid coordinate helpers

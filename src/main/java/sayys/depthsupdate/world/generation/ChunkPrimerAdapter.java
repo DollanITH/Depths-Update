@@ -33,7 +33,7 @@ public class ChunkPrimerAdapter extends ChunkPrimer {
 
         ExtendedBlockStorage section = arrays[storageIdx];
 
-        if (section == Chunk.NULL_BLOCK_STORAGE) {
+        if (section == null || section == Chunk.NULL_BLOCK_STORAGE) {
             return AIR;
         }
 
@@ -50,7 +50,7 @@ public class ChunkPrimerAdapter extends ChunkPrimer {
         }
 
         ExtendedBlockStorage section = arrays[storageIdx];
-        if (section == Chunk.NULL_BLOCK_STORAGE) {
+        if (section == null || section == Chunk.NULL_BLOCK_STORAGE) {
             if (state.getBlock() == Blocks.AIR) {
                 return;
             }
@@ -75,7 +75,7 @@ public class ChunkPrimerAdapter extends ChunkPrimer {
 
             ExtendedBlockStorage section = arrays[storageIdx];
 
-            if (section == Chunk.NULL_BLOCK_STORAGE) {
+            if (section == null || section == Chunk.NULL_BLOCK_STORAGE) {
                 continue;
             }
 

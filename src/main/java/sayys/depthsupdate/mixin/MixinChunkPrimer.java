@@ -53,14 +53,17 @@ public abstract class MixinChunkPrimer {
 
     @Inject(method = "getBlockIndex", at = @At("HEAD"), cancellable = true)
     private static void depthsupdate$getBlockIndex(int x, int y, int z, @NonNull CallbackInfoReturnable<Integer> cir) {
-        HeightContext ctx = ChunkGenContext.currentOr(HeightManager.getMaxContext());
+        // This static method has no World argument. Only a scoped generation call can
+        // select an extended layout; unscoped callers (including REID's fixed 65536-entry
+        // array) must retain vanilla indexing.
+        HeightContext ctx = ChunkGenContext.currentOr(HeightContext.VANILLA);
         int yBitShift = ctx.yBitShift();
         cir.setReturnValue((x << (yBitShift + 4)) | (z << yBitShift) | (y - ctx.minY()));
     }
 
     @Inject(method = "findGroundBlockIdx", at = @At("HEAD"), cancellable = true)
     private void depthsupdate$findGroundBlockIdx(int x, int z, @NonNull CallbackInfoReturnable<Integer> cir) {
-        HeightContext ctx = ChunkGenContext.currentOr(HeightManager.getMaxContext());
+        HeightContext ctx = ChunkGenContext.currentOr(HeightContext.VANILLA);
         int minY = ctx.minY();
         ChunkPrimer self = (ChunkPrimer) (Object) this;
 

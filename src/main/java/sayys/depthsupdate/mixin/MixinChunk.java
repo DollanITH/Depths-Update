@@ -153,6 +153,10 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
     @Unique
     private boolean depthsupdate$carved;
 
+    /** Transient discriminator: a disk-loaded chunk must not enter fresh-generation post-processing. */
+    @Unique
+    private boolean depthsupdate$loadedFromDisk;
+
     @Override
     public boolean depthsupdate$isCarved() {
         return this.depthsupdate$carved;
@@ -161,6 +165,16 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
     @Override
     public void depthsupdate$setCarved(boolean carved) {
         this.depthsupdate$carved = carved;
+    }
+
+    @Override
+    public boolean depthsupdate$wasLoadedFromDisk() {
+        return this.depthsupdate$loadedFromDisk;
+    }
+
+    @Override
+    public void depthsupdate$setLoadedFromDisk(boolean loadedFromDisk) {
+        this.depthsupdate$loadedFromDisk = loadedFromDisk;
     }
 
     /**
@@ -258,7 +272,8 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
             if (chunkY >= 0 && chunkY < this.storageArrays.length) {
                 ExtendedBlockStorage extendedblockstorage = this.storageArrays[chunkY];
 
-                if (extendedblockstorage != NULL_BLOCK_STORAGE && !extendedblockstorage.isEmpty()) {
+                if (extendedblockstorage != null && extendedblockstorage != NULL_BLOCK_STORAGE
+                        && !extendedblockstorage.isEmpty()) {
                     cir.setReturnValue(false);
 
                     return;
@@ -1027,7 +1042,7 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
             if (y >= ctx.minY() && chunkY >= 0 && chunkY < this.storageArrays.length) {
                 ExtendedBlockStorage extendedblockstorage = this.storageArrays[chunkY];
 
-                if (extendedblockstorage != NULL_BLOCK_STORAGE) {
+                if (extendedblockstorage != null && extendedblockstorage != NULL_BLOCK_STORAGE) {
                     cir.setReturnValue(extendedblockstorage.get(x & 15, y & 15, z & 15));
 
                     return;
@@ -1140,7 +1155,7 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
             ExtendedBlockStorage extendedblockstorage = this.storageArrays[chunkY];
             boolean flag = false;
 
-            if (extendedblockstorage == NULL_BLOCK_STORAGE) {
+            if (extendedblockstorage == null || extendedblockstorage == NULL_BLOCK_STORAGE) {
                 if (block == Blocks.AIR) {
                     cir.setReturnValue(null);
 
@@ -1243,7 +1258,7 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
 
         ExtendedBlockStorage extendedblockstorage = this.storageArrays[chunkY];
 
-        if (extendedblockstorage == NULL_BLOCK_STORAGE) {
+        if (extendedblockstorage == null || extendedblockstorage == NULL_BLOCK_STORAGE) {
             int height = this.heightMap[k << 4 | i];
 
             cir.setReturnValue((j >= height) ? type.defaultLightValue : 0);
@@ -1298,7 +1313,7 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
 
         ExtendedBlockStorage extendedblockstorage = this.storageArrays[chunkY];
 
-        if (extendedblockstorage == NULL_BLOCK_STORAGE) {
+        if (extendedblockstorage == null || extendedblockstorage == NULL_BLOCK_STORAGE) {
             extendedblockstorage = new ExtendedBlockStorage(j >> 4 << 4, this.world.provider.hasSkyLight());
             this.storageArrays[chunkY] = extendedblockstorage;
             this.generateSkylightMap();
@@ -1339,7 +1354,7 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
 
         ExtendedBlockStorage extendedblockstorage = this.storageArrays[chunkY];
 
-        if (extendedblockstorage == NULL_BLOCK_STORAGE) {
+        if (extendedblockstorage == null || extendedblockstorage == NULL_BLOCK_STORAGE) {
             cir.setReturnValue(this.world.provider.hasSkyLight() && amount < EnumSkyBlock.SKY.defaultLightValue
                     ? EnumSkyBlock.SKY.defaultLightValue - amount
                     : 0);
@@ -1412,7 +1427,8 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
 
         // Check upper extension sections first (highest Y, stored at indices 16..16+upperSections-1)
         for (int i = 16 + ctx.upperSections() - 1; i >= 16; --i) {
-            if (i < this.storageArrays.length && this.storageArrays[i] != NULL_BLOCK_STORAGE) {
+            if (i < this.storageArrays.length && this.storageArrays[i] != null
+                    && this.storageArrays[i] != NULL_BLOCK_STORAGE) {
                 cir.setReturnValue(this.storageArrays[i].getYLocation());
                 return;
             }
@@ -1420,7 +1436,7 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
 
         // Then vanilla sections (Y 240 down to Y 0)
         for (int i = 15; i >= 0; --i) {
-            if (this.storageArrays[i] != NULL_BLOCK_STORAGE) {
+            if (this.storageArrays[i] != null && this.storageArrays[i] != NULL_BLOCK_STORAGE) {
                 cir.setReturnValue(this.storageArrays[i].getYLocation());
                 return;
             }
@@ -1440,7 +1456,8 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
         int negStart = 16 + ctx.upperSections();
         int negEnd = negStart + ctx.negativeSections();
         for (int i = negEnd - 1; i >= negStart; --i) {
-            if (i < this.storageArrays.length && this.storageArrays[i] != NULL_BLOCK_STORAGE) {
+            if (i < this.storageArrays.length && this.storageArrays[i] != null
+                    && this.storageArrays[i] != NULL_BLOCK_STORAGE) {
                 cir.setReturnValue(this.storageArrays[i].getYLocation());
                 return;
             }
@@ -1485,9 +1502,11 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
 
             ExtendedBlockStorage section = this.storageArrays[storageIdx];
 
-            if (section == NULL_BLOCK_STORAGE || section.isEmpty()) {
+            if (section == null || section == NULL_BLOCK_STORAGE || section.isEmpty()) {
                 // Nothing opaque can exist in this section: skip straight to its bottom.
-                y = section == NULL_BLOCK_STORAGE ? y - 1 - ((y - 1) & 15) : section.getYLocation();
+                y = section == null || section == NULL_BLOCK_STORAGE
+                        ? y - 1 - ((y - 1) & 15)
+                        : section.getYLocation();
                 continue;
             }
 
@@ -1569,7 +1588,7 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
                             if (chunkY >= 0 && chunkY < this.storageArrays.length) {
                                 ExtendedBlockStorage extendedblockstorage = this.storageArrays[chunkY];
 
-                                if (extendedblockstorage != NULL_BLOCK_STORAGE) {
+                                if (extendedblockstorage != null && extendedblockstorage != NULL_BLOCK_STORAGE) {
                                     extendedblockstorage.setSkyLight(j, i1 & 15, k, k1);
                                     this.world.notifyLightSet(new BlockPos((this.x << 4) + j, i1, (this.z << 4) + k));
                                 }
@@ -1628,7 +1647,7 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
                         if (chunkY >= 0 && chunkY < this.storageArrays.length) {
                             ExtendedBlockStorage extendedblockstorage2 = this.storageArrays[chunkY];
 
-                            if (extendedblockstorage2 != NULL_BLOCK_STORAGE) {
+                            if (extendedblockstorage2 != null && extendedblockstorage2 != NULL_BLOCK_STORAGE) {
                                 extendedblockstorage2.setSkyLight(x, j1 & 15, z, 15);
                                 this.world.notifyLightSet(new BlockPos((this.x << 4) + x, j1, (this.z << 4) + z));
                             }
@@ -1641,7 +1660,7 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
                         if (chunkY >= 0 && chunkY < this.storageArrays.length) {
                             ExtendedBlockStorage extendedblockstorage = this.storageArrays[chunkY];
 
-                            if (extendedblockstorage != NULL_BLOCK_STORAGE) {
+                            if (extendedblockstorage != null && extendedblockstorage != NULL_BLOCK_STORAGE) {
                                 extendedblockstorage.setSkyLight(x, i1 & 15, z, 0);
                                 this.world.notifyLightSet(new BlockPos((this.x << 4) + x, i1, (this.z << 4) + z));
                             }
@@ -1670,7 +1689,7 @@ public abstract class MixinChunk implements ChunkCarveMarker, sayys.depthsupdate
                     if (chunkY >= 0 && chunkY < this.storageArrays.length) {
                         ExtendedBlockStorage extendedblockstorage1 = this.storageArrays[chunkY];
 
-                        if (extendedblockstorage1 != NULL_BLOCK_STORAGE) {
+                        if (extendedblockstorage1 != null && extendedblockstorage1 != NULL_BLOCK_STORAGE) {
                             extendedblockstorage1.setSkyLight(x, j & 15, z, k1);
                         }
                     }

@@ -27,6 +27,7 @@ repositories {
 
 dependencies {
     compileOnly "com.cleanroommc:sponge-mixin:0.20.12+mixin.0.8.7"
+    compileOnly "com.cleanroommc:mixinextras-common:0.5.6"
     implementation "org.spongepowered:noise:2.0.0-SNAPSHOT"
     implementation "it.unimi.dsi:fastutil:8.5.18"
 
@@ -39,14 +40,15 @@ dependencies {
     modImplementation("curse.maven:journeymap-32274:8923612")
     modImplementation("curse.maven:fugue-1005815:7663573")
     modImplementation("curse.maven:had-enough-items-557549:7515497")
-    modImplementation("curse.maven:fluidloggedapi-485654:7581579")
+    modCompileOnly("curse.maven:fluidloggedapi-485654:7581579")
     compileOnly("curse.maven:renderlib-624967:6461209")
     compileOnly("curse.maven:nothirium-624960:7441674")
     modImplementation("curse.maven:realistic-terrain-generation-plus-981628:5466561")
     modImplementation("curse.maven:extra-utilities-225561:2678374")
     compileOnly("maven.modrinth:UMxybHE8:Ilot9zRz")
     modRuntimeOnly("curse.maven:nether-api-1306115:9271331")
-    // modImplementation("curse.maven:reid-629017:7571353")
+    // Integration fixture for extended-height structure-import compatibility (not bundled in the mod jar).
+    modRuntimeOnly("maven.modrinth:reid:2.3.1")
     // modImplementation("curse.maven:redcore-873867:7455761")
     // modImplementation("curse.maven:naughthirium-1153019:6473489")
     // modImplementation "curse.maven:alfheim-910715:6687458"

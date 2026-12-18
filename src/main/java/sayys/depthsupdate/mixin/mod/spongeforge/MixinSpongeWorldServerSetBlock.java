@@ -64,6 +64,13 @@ public abstract class MixinSpongeWorldServerSetBlock {
             return;
         }
 
+        int x = pos.getX();
+        int z = pos.getZ();
+        if (x < -30000000 || x >= 30000000 || z < -30000000 || z >= 30000000) {
+            cir.setReturnValue(Boolean.FALSE);
+            return;
+        }
+
         Chunk chunk = self.getChunk(pos);
         // 完整复刻原版 Chunk.setBlockState 的语义（含 onBlockAdded 与方块实体处理），
         // 只看扩展区间的 Y 映射差异。

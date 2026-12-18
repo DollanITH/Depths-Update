@@ -22,6 +22,8 @@ package sayys.depthsupdate.mixin;
 
 import java.util.Random;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
 import net.minecraft.world.WorldServer;
@@ -151,15 +153,21 @@ public class MixinChunkProviderServer {
      * （客户端无 Sponge，不经过 {@code ChunkPrimerBuffer}）。主世界恰好等于 maxContext，
      * 所以自身一直正常，掩盖了这个 bug。
      *
-     * <p>{@code provideChunk} 是所有平台区块生成的必经入口，且持有 {@code this.world}，
-     * 因此在这里压栈最可靠；RETURN 处出栈。
+     * <p>用方法包装器建立整个 {@code provideChunk} 调用的上下文作用域。无论正常返回还是抛出异常，
+     * finally 都会恢复进入前的栈深；嵌套生成也只会清理当前调用留下的帧。
      */
-    @Inject(
-            method = "provideChunk(II)Lnet/minecraft/world/chunk/Chunk;",
-            at = @At("HEAD")
-    )
-    private void depthsupdate$enterChunkGeneration(int chunkX, int chunkZ, CallbackInfoReturnable<Chunk> cir) {
+    @WrapMethod(method = "provideChunk(II)Lnet/minecraft/world/chunk/Chunk;")
+    private Chunk depthsupdate$cleanupGenerationContextOnExit(int chunkX, int chunkZ,
+            Operation<Chunk> original) {
+        int previousDepth = ChunkGenContext.depth();
         ChunkGenContext.push(this.world);
+
+        try {
+            return original.call(chunkX, chunkZ);
+        } finally {
+            // Clear this call's frame on both normal return and exceptional exit.
+            ChunkGenContext.popToDepth(previousDepth);
+        }
     }
 
     /**
@@ -176,9 +184,6 @@ public class MixinChunkProviderServer {
             at = @At("RETURN")
     )
     private void depthsupdate$onProvideChunk(int chunkX, int chunkZ, CallbackInfoReturnable<Chunk> cir) {
-        // 生成阶段结束，先出栈（下面的后处理不再属于"该维度的生成期"）。
-        ChunkGenContext.pop();
-
         Chunk chunk = cir.getReturnValue();
         if (chunk == null) {
             return;
@@ -207,41 +212,16 @@ public class MixinChunkProviderServer {
             return;
         }
 
-        // provideChunk() 返回的既可能是刚 generateChunk 出来的新 chunk，也可能是从磁盘
-        // loadChunkFromFile 读回的旧 chunk。后者的 deep fill + carve 已经在它被读入时
-        // （MixinAnvilChunkLoader.depthsupdate$convertOldWorld 会还原并置位 carve 标记）
-        // 完成，或在此前某次会话生成时完成。若这里对它再跑一遍"重填 + 重新雕刻"，会把
-        // 玩家在 y<0 放置的每一个方块都覆盖回石头/深板岩、并把洞穴路径里的建筑挖掉 ——
-        // 这正是"每次进存档 -Y 区块被重置"的根因。carve 标记在这里起与加载路径同样的
-        // 守卫作用：已定稿的区块直接跳过。
+        // Only fresh generated chunks may enter deep fill/carve below. Disk-loaded chunks
+        // are identified separately from the persistent "conversion finalized" marker:
+        // this keeps convertOldWorlds=false meaningful and prevents legacy chunks without
+        // the newer marker from being mistaken for new terrain.
         //
-        // ★★★ 但是："跳过重填/重雕" 不等于 "跳过光照" ★★★
-        //
-        // 实测（2026-10-15，运行时计数）：
-        //   entered=10523717 | NOT_TARGET=0 | SKIP_CARVED=10523717
-        //   SKIP_DEDUP=0 | COMPLETED=0
-        //   扫描范围内 121 个区块【全部】走 SKIP_CARVED，COMPLETED 恒为 0。
-        //
-        // 即：深层光照播种【从来没有执行过】。根因是 isCarved 承担了两个互相
-        // 冲突的职责：
-        //
-        //   职责 A（雕刻守卫）：MixinAnvilChunkLoader 读盘时【必须立即】置位，
-        //                       否则重新雕刻会删掉玩家沿洞穴放的方块；
-        //   职责 B（光照门禁）：  光照播种恰恰需要在读盘后【仍然执行】。
-        //
-        // 读盘路径无条件置位 A（见 MixinAnvilChunkLoader:240，注释说明"无论是否
-        // 真的挖到东西都算定稿"），于是 B 被一并挡掉 —— 这就是"深层岩浆整块不亮、
-        // 且按 LastUpdate 批次成片出现"的根因（播种是按整区块 256 列做的，
-        // 跳过即整块跳过；孤立单格岩浆因无邻居代为传播，症状最刺眼）。
-        //
-        // 修法：把光照播种从 isCarved 守卫下【移出来】。
-        //
-        // ⚠️ 注意：不要以为"播种自身幂等"就可以随便重复调用 ——
-        // extendedLightSeeded 标志【只在真的播种到光源时才置位】，
-        // 对深层没有发光方块的区块它永远不会置位。因此必须在调用侧
-        // 自己保证"每区块只播种一次"（见下面的 lightSeededChunks）。
-        if (((ChunkCarveMarker) (Object) chunk).depthsupdate$isCarved()) {
-            // ★ 已定稿的区块：不重填、不重雕，但【仍然需要播种深层光照】。
+        // Finalized chunks still need light seeding. The seeder's own idempotence flag is
+        // set only when it finds emitters, so the caller deduplicates all finalized chunks.
+        ChunkCarveMarker carveMarker = (ChunkCarveMarker) (Object) chunk;
+        if (carveMarker.depthsupdate$isCarved()) {
+            // 已定稿的区块：不重填、不重雕，但仍修复可用的深层光照。
             //
             // 注意顺序：必须先让发光段候选缓存失效。读盘路径是直接写
             // ExtendedBlockStorage 的（不经过 setBlockState），因此不会触发
@@ -258,7 +238,7 @@ public class MixinChunkProviderServer {
             //
             // 因此这里用一个按会话维护的集合把"每区块只播种一次"，
             // 与下方 processedChunks 的思路一致，但独立开来：
-            // 因为 isCarved 的区块走的是上面这条 early-return 路径，
+            // 因为这些区块走的是上面这条 early-return 路径，
             // 根本到不了 processedChunks 的去重。
             long seedKey = ((long) chunkX << 32) | (chunkZ & 0xffffffffL);
             boolean firstSeed;
@@ -279,6 +259,13 @@ public class MixinChunkProviderServer {
                 seeder.depthsupdate$seedExtendedLight();
             }
 
+            return;
+        }
+
+        // A disk-loaded chunk without a conversion marker may be an old chunk with
+        // conversion disabled, or a legacy extended chunk. Never process it as fresh
+        // terrain; the Anvil read path owns any opted-in conversion.
+        if (carveMarker.depthsupdate$wasLoadedFromDisk()) {
             return;
         }
 
@@ -323,7 +310,7 @@ public class MixinChunkProviderServer {
                         if (storageIdx >= 0 && storageIdx < storageArrays.length) {
                             ExtendedBlockStorage section = storageArrays[storageIdx];
 
-                            if (section != Chunk.NULL_BLOCK_STORAGE
+                            if (section != null && section != Chunk.NULL_BLOCK_STORAGE
                                     && section.get(bx, by & 15, bz).getBlock() == Blocks.BEDROCK) {
                                 section.set(bx, by & 15, bz, stone);
                             }
@@ -345,7 +332,7 @@ public class MixinChunkProviderServer {
 
                     ExtendedBlockStorage section = storageArrays[storageIdx];
 
-                    if (section == Chunk.NULL_BLOCK_STORAGE) {
+                    if (section == null || section == Chunk.NULL_BLOCK_STORAGE) {
                         section = new ExtendedBlockStorage(by >> 4 << 4, hasSkyLight);
                         storageArrays[storageIdx] = section;
                     }
