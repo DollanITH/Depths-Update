@@ -1,0 +1,37 @@
+{
+  "required": true,
+  "mixinextras": {
+    "minVersion": "0.5.5"
+  },
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "refmap": "{{ mod_id }}.refmap.json",
+  "package": "sayys.ccapi.mixin.biome",
+  "plugin": "sayys.ccapi.platform.mixin.CCAPIMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "target": "@env(DEFAULT)",
+  "client": [
+    "client.MixinChunkCacheBiomes",
+    "client.MixinChunkClientBiomes",
+    "client.MixinWorldClientBiomes"
+  ],
+  "mixins": [
+    "IMixinBiomeJoinGame",
+    "IMixinBiomeChunkData",
+    "IMixinBiomeRespawn",
+    "MixinAnvilChunkLoaderBiomes",
+    "MixinNetHandlerPlayServerBiomeSync",
+    "MixinCarverSurfaceBiome",
+    "MixinChunkBiomeLookup",
+    "MixinChunkBiomes",
+    "MixinChunkGeneratorDecorationBiome",
+    "MixinChunkProviderServerBiomes",
+    "MixinScatteredFeatureSurfaceBiome",
+    "MixinWorldBiomes",
+    "MixinWorldBiomeLookup",
+    "MixinWorldServerBiomes"
+  ],
+  "setSourceFile": true,
+  "minVersion": "0.8.7"
+}

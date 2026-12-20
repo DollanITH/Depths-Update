@@ -1,0 +1,8 @@
+[{
+  "modid": "ccapi_reference",
+  "name": "Caves & Cliffs API Reference Generator",
+  "description": "A world type that adopts Caves & Cliffs API's generator API, for development only.",
+  "version": "1.0",
+  "mcversion": "1.12.2",
+  "dependencies": ["ccapi"]
+}]

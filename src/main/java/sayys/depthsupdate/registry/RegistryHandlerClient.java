@@ -1,5 +1,6 @@
 package sayys.depthsupdate.registry;
 
+import net.minecraft.block.Block;
 import net.minecraft.client.renderer.block.statemap.StateMap;
 import net.minecraftforge.client.event.ModelRegistryEvent;
 import net.minecraftforge.client.model.ModelLoader;
@@ -9,7 +10,7 @@ import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import sayys.depthsupdate.Reference;
-import sayys.depthsupdate.block.BlockPointedDripstone;
+import sayys.depthsupdate.block.WaterloggableBlock;
 
 @SideOnly(Side.CLIENT)
 @Mod.EventBusSubscriber(modid = Reference.MOD_ID, value = Side.CLIENT)
@@ -18,11 +19,13 @@ public class RegistryHandlerClient {
     public static void registerModels(ModelRegistryEvent event) {
         RegistryHandler.registerModelsCommon(event);
 
-        // Dripstone needs a custom state mapper that ignores the WATERLOGGED property.
-        // StateMap is a vanilla client-only class, so this must stay in a client-only class.
-        if (DeepslateRegistry.DRIPSTONE_FEATURE.isEnabled()) {
-            ModelLoader.setCustomStateMapper(DeepslateRegistry.pointed_dripstone,
-                    (new StateMap.Builder()).ignore(BlockPointedDripstone.WATERLOGGED).build());
+        // The contained fluid is rendered by Waterlogged, so the host block model ignores this state property.
+        // StateMap is client-only and must remain in this client event handler.
+        for (Block block : Block.REGISTRY) {
+            if (block instanceof WaterloggableBlock) {
+                ModelLoader.setCustomStateMapper(block,
+                        new StateMap.Builder().ignore(WaterloggableBlock.WATERLOGGED).build());
+            }
         }
     }
 }

@@ -10,5 +10,20 @@
     "url": "${mod_url}",
     "updateJSON": "${mod_update_json}",
     "logoFile": "${mod_logo_path}"
+  },
+  {
+    "modid": "ccapi",
+    "name": "Caves & Cliffs API",
+    "version": "${ccapi_mod_version}",
+    "mcversion": "1.12.2",
+    "description": "Backporting Caves & Cliffs infrastructure for creators!",
+    "authorList": ["__sayys"],
+    "credits": "Depths Update Mod Contributors",
+    "url": "https://github.com/sayys-ouro/Caves-Cliffs-API-Mod",
+    "updateJSON": "",
+    "logoFile": "assets/ccapi/icon.png",
+    "modProperties": {
+      "issueTrackerUrl": ""
+    }
   }
 ]

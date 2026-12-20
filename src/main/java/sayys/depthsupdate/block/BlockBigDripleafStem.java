@@ -28,7 +28,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 
 import sayys.depthsupdate.registry.PlantRegistry;
 
-public class BlockBigDripleafStem extends Block implements IGrowable {
+public class BlockBigDripleafStem extends Block implements IGrowable, WaterloggableBlock {
     public static final PropertyDirection FACING = BlockHorizontal.FACING;
 
     protected static final AxisAlignedBB SHAPE_NORTH = new AxisAlignedBB(0.3125D, 0.0D, 0.25D, 0.6875D, 1.0D, 1.0D);
@@ -39,7 +39,9 @@ public class BlockBigDripleafStem extends Block implements IGrowable {
     public BlockBigDripleafStem() {
         super(Material.PLANTS, MapColor.FOLIAGE);
 
-        this.setDefaultState(this.blockState.getBaseState().withProperty(FACING, EnumFacing.NORTH));
+        this.setDefaultState(this.blockState.getBaseState()
+                .withProperty(FACING, EnumFacing.NORTH)
+                .withProperty(WATERLOGGED, false));
         this.setHardness(0.1F);
         this.setHarvestLevel("axe", 0);
         this.setSoundType(SoundType.PLANT);
@@ -126,7 +128,7 @@ public class BlockBigDripleafStem extends Block implements IGrowable {
 
     @Override
     protected BlockStateContainer createBlockState() {
-        return new BlockStateContainer(this, new IProperty[]{FACING});
+        return new BlockStateContainer(this, new IProperty[]{FACING, WATERLOGGED});
     }
 
     @Override

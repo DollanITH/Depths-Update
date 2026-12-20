@@ -1,0 +1,31 @@
+{
+  "required": true,
+  "mixinextras": {
+    "minVersion": "0.5.5"
+  },
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "refmap": "{{ mod_id }}.refmap.json",
+  "package": "sayys.ccapi.mixin.generation",
+  "plugin": "sayys.ccapi.platform.mixin.CCAPIMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "target": "@env(DEFAULT)",
+  "mixins": [
+    "MixinBiomeDecoratorNumbers",
+    "MixinChunkBorderWater",
+    "MixinChunkFluidTicks",
+    "MixinChunkGeneratorHell",
+    "MixinChunkGeneratorOverworld",
+    "MixinChunkGeneratorOverworldNumbers",
+    "MixinChunkMarks",
+    "MixinChunkPrimerGeneration",
+    "MixinChunkProviderServer",
+    "MixinMapGenBase",
+    "MixinMapGenCaves",
+    "MixinMapGenRavine",
+    "MixinWorldGenLiquids"
+  ],
+  "setSourceFile": true,
+  "minVersion": "0.8.7"
+}

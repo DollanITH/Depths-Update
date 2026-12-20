@@ -1,145 +1,43 @@
 package sayys.depthsupdate.mixin;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.AnvilChunkLoader;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
-import net.minecraft.init.Blocks;
-import org.jetbrains.annotations.Contract;
-import org.jspecify.annotations.NonNull;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyConstant;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import sayys.depthsupdate.DepthsUpdateConfig;
 import sayys.depthsupdate.core.DeepFill;
 import sayys.depthsupdate.core.HeightContext;
 import sayys.depthsupdate.core.HeightManager;
-import sayys.depthsupdate.core.ChunkCarveMarker;
 import sayys.depthsupdate.core.OldWorldConversionBackup;
-import sayys.depthsupdate.DepthsUpdateConfig;
+import sayys.depthsupdate.core.OldWorldConversionMarker;
 import sayys.depthsupdate.util.BlockUtils;
 import sayys.depthsupdate.world.generation.ChunkPrimerAdapter;
 import sayys.depthsupdate.world.generation.OldStyleDeepCaveCarver;
-import net.minecraft.block.state.IBlockState;
+import sayys.ccapi.platform.compat.spongeforge.ExtendedLightSeeder;
 
-/**
- * 合并版 MixinAnvilChunkLoader（fork 本地逻辑 + 上游改进）
- * Minecraft版本: 1.12.2
- * 模组: Depths Update
- * <p>
- * 高度扩展基础机制（与上游一致）：
- * 1. readChunkFromNBT 期间以 ThreadLocal 记录当前世界的 HeightContext，并按嵌套深度管理
- * 2. storage 数组扩容（16 -> totalStorageSections）
- * 3. 区块段 Y 偏移与 ExtendedBlockStorage 构造器 Y 修正
- * 4. 写入 NBT 时标记 DepthsUpdateExtended
- * <p>
- * 旧世界转换（fork 保留，上游已移除）：
- * 1. convertOldWorld：加载老存档时把 Y&lt;0 区域填满石头/深板岩/基岩
- * 2. 0..6 原版基岩层替换为石头/深板岩
- * 3. 液体处理（0..11 岩浆清理、12..13 流态修正）
- * 4. 老式深穴雕刻 + 区块光照重算
- * <p>
- * 合并说明：
- * - 分带填充逻辑统一收敛到 sayys.depthsupdate.core.DeepFill.bandAt
- *   （与 MixinChunkProviderServer / MixinChunkGeneratorOverworld 一致），
- *   删除本文件内联的 getBlockState 分带重复实现。
- * - Anvil 读取高度上下文由 finally 保护，嵌套读取恢复外层上下文，异常时也不污染线程池线程。
- */
-// priority = 1100：SpongeForge 会在 AnvilChunkLoader 上增加 NBT 与异步保存钩子；
-// 本 mixin 在这些钩子之后应用，保证扩展高度处理仍覆盖最终方法体。
+/** Preserves the Depths Update old-save conversion on chunks loaded by CCAPI's height-aware loader. */
 @Mixin(value = AnvilChunkLoader.class, priority = 1100)
 public abstract class MixinAnvilChunkLoader {
-
     @Unique
-    private static final ThreadLocal<HeightContext> depthsupdate$ctx = ThreadLocal.withInitial(() -> HeightContext.VANILLA);
-
-    @Unique
-    private static final ThreadLocal<Integer> depthsupdate$nestingLevel = ThreadLocal.withInitial(() -> 0);
-
-    @Unique
-    private static final ThreadLocal<Boolean> depthsupdate$converting =
-            ThreadLocal.withInitial(() -> false);
-
-    /**
-     * Keep the read context scoped to this invocation. Nested reads restore their caller's
-     * context, and exceptions cannot leave a stale dimension in a pooled IO thread.
-     */
-    @WrapMethod(method = "readChunkFromNBT")
-    private Chunk depthsupdate$withReadContext(World worldIn, NBTTagCompound compound,
-            Operation<Chunk> original) {
-        int previousDepth = Math.max(0, depthsupdate$nestingLevel.get());
-        HeightContext previousContext = depthsupdate$ctx.get();
-        depthsupdate$ctx.set(HeightManager.get(worldIn));
-        depthsupdate$nestingLevel.set(previousDepth + 1);
-
-        try {
-            return original.call(worldIn, compound);
-        } finally {
-            if (previousDepth == 0) {
-                depthsupdate$ctx.remove();
-                depthsupdate$nestingLevel.remove();
-            } else {
-                depthsupdate$ctx.set(previousContext);
-                depthsupdate$nestingLevel.set(previousDepth);
-            }
-        }
-    }
-
-    @ModifyConstant(method = "readChunkFromNBT", constant = @Constant(intValue = 16))
-    private int depthsupdate$modifyStorageArraysSize(int original) {
-        HeightContext ctx = depthsupdate$ctx.get();
-        if (ctx.isExtended()) {
-            return ctx.totalStorageSections();
-        }
-
-        return original;
-    }
-
-    @Redirect(method = "readChunkFromNBT", at = @At(value = "INVOKE", target = "Lnet/minecraft/nbt/NBTTagCompound;getByte(Ljava/lang/String;)B"))
-    private byte depthsupdate$offsetY(@NonNull NBTTagCompound compound, String key) {
-        byte b = compound.getByte(key);
-
-        HeightContext ctx = depthsupdate$ctx.get();
-        if ("Y".equals(key) && ctx.isExtended() && (compound.hasKey("Blocks") || compound.hasKey("Palette"))) {
-            return (byte) ctx.toStorageIndex(b << 4);
-        }
-
-        return b;
-    }
-
-    @Contract("_, _ -> new")
-    @Redirect(method = "readChunkFromNBT", at = @At(value = "NEW", target = "net/minecraft/world/chunk/storage/ExtendedBlockStorage"))
-    private @NonNull ExtendedBlockStorage depthsupdate$fixConstructorY(int y, boolean storeSkylight) {
-        HeightContext ctx = depthsupdate$ctx.get();
-        if (ctx.isExtended()) {
-            return new ExtendedBlockStorage(ctx.fromStorageIndex(y >> 4) << 4, storeSkylight);
-        }
-
-        return new ExtendedBlockStorage(y, storeSkylight);
-    }
-
-    /**
-     * NBT key recording that the deep (below Y=0) fill + cave carve has already been
-     * applied to this chunk. See {@link MixinChunk}'s carve marker.
-     */
+    private static final ThreadLocal<Boolean> depthsupdate$converting = ThreadLocal.withInitial(() -> false);
     @Unique
     private static final String DEPTHSUPDATE_CARVED_TAG = "DepthsUpdateCarved";
 
     @Inject(method = "writeChunkToNBT", at = @At("HEAD"))
     private void depthsupdate$markExtendedChunk(Chunk chunkIn, World worldIn, NBTTagCompound compound, CallbackInfo ci) {
         if (HeightManager.isExtended(worldIn)) {
-            compound.setBoolean("DepthsUpdateExtended", true);
-            compound.setBoolean(DEPTHSUPDATE_CARVED_TAG, ((ChunkCarveMarker) (Object) chunkIn).depthsupdate$isCarved());
+            compound.setBoolean(DEPTHSUPDATE_CARVED_TAG, ((OldWorldConversionMarker) (Object) chunkIn).depthsupdate$isConverted());
         }
     }
 
@@ -159,13 +57,8 @@ public abstract class MixinAnvilChunkLoader {
             return;
         }
 
-        // Restore the expanded array and persisted marker for every disk-loaded chunk,
-        // including when conversion is disabled. The provider uses this transient flag
-        // to avoid treating an old disk chunk as freshly generated terrain.
-        chunk.getBlockStorageArray();
-        ChunkCarveMarker access = (ChunkCarveMarker) (Object) chunk;
-        access.depthsupdate$setLoadedFromDisk(true);
-        access.depthsupdate$setCarved(compound.getBoolean(DEPTHSUPDATE_CARVED_TAG));
+        OldWorldConversionMarker access = (OldWorldConversionMarker) (Object) chunk;
+        access.depthsupdate$setConverted(compound.getBoolean(DEPTHSUPDATE_CARVED_TAG));
 
         // Reentrant reads caused by block callbacks are recorded above but not converted
         // inside the active conversion stack.
@@ -191,7 +84,7 @@ public abstract class MixinAnvilChunkLoader {
 
         // A persisted marker means conversion already finalized this chunk. Re-running
         // the carver could delete player blocks placed along its cave paths.
-        if (access.depthsupdate$isCarved()) {
+        if (access.depthsupdate$isConverted()) {
             return;
         }
 
@@ -202,7 +95,7 @@ public abstract class MixinAnvilChunkLoader {
             boolean hasDeepBlocks = depthsupdate$hasBlocksInChunkBelowY0(chunk, ctx);
 
             if (hasDeepBlocks) {
-                access.depthsupdate$setCarved(true);
+                access.depthsupdate$setConverted(true);
                 chunk.markDirty();
                 return;
             }
@@ -236,12 +129,13 @@ public abstract class MixinAnvilChunkLoader {
             // Mark regardless of `carved`: the carve is deterministic, so a run that dug
             // nothing has already produced this chunk's final deep shape and must not be
             // repeated either.
-            access.depthsupdate$setCarved(true);
+            access.depthsupdate$setConverted(true);
 
             // Filling always changes deep sections and can clear the old lava band, even
             // when the optional carver finds no caves. Refresh both sky and block light.
             chunk.generateSkylightMap();
             depthsupdate$clearConvertedBlockLight(chunk);
+            ExtendedLightSeeder.seedExtendedLight(chunk);
             chunk.markDirty();
         } finally {
             depthsupdate$converting.remove();
@@ -705,7 +599,7 @@ public abstract class MixinAnvilChunkLoader {
         return false;
     }
 
-    /** Clear stale block light in sections changed by conversion; the chunk provider reseeds emitters after load. */
+    /** Clear stale block light in sections changed by conversion before recalculating current emitters. */
     @Unique
     private static void depthsupdate$clearConvertedBlockLight(Chunk chunk) {
         for (ExtendedBlockStorage section : chunk.getBlockStorageArray()) {

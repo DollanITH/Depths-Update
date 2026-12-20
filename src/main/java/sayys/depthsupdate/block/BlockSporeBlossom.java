@@ -6,6 +6,7 @@ import net.minecraft.block.SoundType;
 import net.minecraft.block.material.MapColor;
 import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.block.state.BlockStateContainer;
 import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.init.Blocks;
@@ -27,7 +28,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 
-public class BlockSporeBlossom extends BlockBush implements IShearable {
+public class BlockSporeBlossom extends BlockBush implements IShearable, WaterloggableBlock {
     protected static final AxisAlignedBB SHAPE = new AxisAlignedBB(0.125D, 0.1875D, 0.125D, 0.875D, 1.0D, 0.875D);
 
     public BlockSporeBlossom() {
@@ -38,6 +39,21 @@ public class BlockSporeBlossom extends BlockBush implements IShearable {
         this.setRegistryName("depthsupdate", "spore_blossom");
         this.setTranslationKey("spore_blossom");
         this.setCreativeTab(CreativeTabs.DECORATIONS);
+    }
+
+    @Override
+    protected BlockStateContainer createBlockState() {
+        return new BlockStateContainer(this, WATERLOGGED);
+    }
+
+    @Override
+    public IBlockState getStateFromMeta(int meta) {
+        return this.getDefaultState();
+    }
+
+    @Override
+    public int getMetaFromState(IBlockState state) {
+        return 0;
     }
 
     @Override

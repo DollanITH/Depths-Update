@@ -6,17 +6,74 @@
  * This project uses @Incubating APIs which are subject to change.
  */
 
+buildscript {
+    repositories {
+        maven { url = 'https://maven.outlands.top/releases/' }
+        mavenCentral()
+        gradlePluginPortal()
+        maven { url = 'https://maven.wagyourtail.xyz/releases' }
+        maven { url = 'https://maven.wagyourtail.xyz/snapshots' }
+    }
+    dependencies {
+        classpath 'top.outlands.unimined:unimined:1.4.49'
+    }
+}
+
 plugins {
     id 'java'
     id 'java-library'
     id 'maven-publish'
-    id 'xyz.wagyourtail.unimined' version '1.4.37-kappa'
     id 'net.kyori.blossom' version '2.2.0'
     id 'com.diffplug.spotless' version '8.10.0'
     id 'com.gradleup.shadow' version '9.6.1' apply false
 }
 
+apply plugin: 'top.outlands.unimined'
+
+evaluationDependsOn(':ccapi')
+def ccapiMainOutput = project(':ccapi').sourceSets.main.output
+sourceSets.main.compileClasspath += ccapiMainOutput
+sourceSets.main.runtimeClasspath += ccapiMainOutput
+
 apply from: "gradle/scripts/helpers.gradle"
+
+repositories {
+    maven {
+        name = 'OutlandsMcpConfig'
+        url = 'https://maven.outlands.top/releases/'
+        metadataSources { artifact() }
+        content { includeModule('de.oceanlabs.mcp', 'mcp_config') }
+    }
+    maven {
+        name = 'ForgeStableMappings'
+        url = 'https://maven.minecraftforge.net/'
+        metadataSources { artifact() }
+        content { includeModule('de.oceanlabs.mcp', 'mcp_stable') }
+    }
+    // run/mods 存放待映射的发布版（SRG 命名）mod jar，只作为映射源。独占 local.runmods 组，
+    // 否则别的仓库（含 502 的镜像）会先被查一遍，导致整个配置解析失败。
+    // 必须声明在这里而不是 dependencies.gradle：unimined 的 modsRemap 仓库在配置阶段就被用过，
+    // 之后再改内容描述会报 "Cannot mutate content repository descriptor"。
+    exclusiveContent {
+        forRepository {
+            flatDir {
+                name = 'LocalRunMods'
+                dirs rootProject.file('run/mods')
+            }
+        }
+        filter { includeGroup 'local.runmods' }
+    }
+    // Waterlogged Cleanroom-compatible jar, using the isolated Maven repository from DollanCustomized.
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'WaterloggedApi'
+                url = 'https://dollanith.github.io/waterlogging-api_FFD/'
+            }
+        }
+        filter { includeGroup 'dev.dollanith' }
+    }
+}
 
 // Early Assertions
 assertProperty "mod_version"
@@ -26,7 +83,6 @@ assertProperty "mod_name"
 
 assertSubProperties 'use_access_transformer', 'access_transformer_locations'
 assertSubProperties 'is_coremod', 'coremod_includes_mod', 'coremod_plugin_class_name'
-assertSubProperties 'use_asset_mover', 'asset_mover_version'
 
 setDefaultProperty 'generate_sources_jar', true, false
 setDefaultProperty 'generate_javadocs_jar', true, false
@@ -75,33 +131,39 @@ unimined.minecraft {
         mcp("stable", "39-1.12")
     }
 
-    cleanroom {
+    outlands {
         if (propertyBool('use_access_transformer')) {
             accessTransformer "${rootProject.projectDir}/src/main/resources/${propertyString('access_transformer_locations')}"
         }
 
-        loader("0.6.11-alpha")
-
-        runs.auth.username = minecraft_username
+        jarMetadata {
+            license 'GNU Affero General Public License version 3 (AGPLv3)'
+            if (propertyBool('is_coremod')) {
+                coreMod propertyString('coremod_plugin_class_name')
+                alsoMod propertyBool('coremod_includes_mod')
+            }
+            if (propertyBool('use_access_transformer')) {
+                at propertyString('access_transformer_locations')
+            }
+        }
+        loader(propertyString('outlands_loader_version'))
         runs.all {
-            systemProperty("crl.dev.mixin", "${mod_id}.default.mixin.json,${mod_id}.mod.mixin.json")
+            systemProperty('outlands.dev.mixin', "${mod_id}.default.mixin.json,${mod_id}.mod.mixin.json,ccapi.height.mixin.json,ccapi.generation.mixin.json,ccapi.biomes.mixin.json,ccapi.placement.mixin.json,ccapi.compat.mixin.json")
+            args += ['--username', minecraft_username]
 
             def extraArgs = propertyString('extra_jvm_args')
-
             if (extraArgs != null && !extraArgs.trim().isEmpty()) {
                 jvmArgs += extraArgs.split { "\\s+" }.toList()
             }
 
             if (propertyBool('enable_foundation_debug')) {
-                systemProperty("foundation.dump", "true")
-                systemProperty("foundation.verbose", "true")
+                systemProperty('foundation.dump', 'true')
+                systemProperty('foundation.verbose', 'true')
             }
 
             if (propertyBool('is_coremod')) {
-                systemProperty("fml.coreMods.load", propertyString('coremod_plugin_class_name'))
+                systemProperty('fml.coreMods.load', propertyString('coremod_plugin_class_name'))
             }
-
-            return
         }
     }
 
@@ -131,9 +193,6 @@ unimined.minecraft {
 }
 
 dependencies {
-    if (propertyBool("use_asset_mover")) {
-        implementation("com.cleanroommc:assetmover:${propertyString('asset_mover_version')}")
-    }
     if (propertyBool("enable_junit_testing")) {
         testImplementation "org.junit.jupiter:junit-jupiter:6.0.3"
         testRuntimeOnly "org.junit.platform:junit-platform-launcher"
@@ -143,6 +202,11 @@ dependencies {
 apply from: "gradle/scripts/dependencies.gradle"
 
 processResources {
+    dependsOn(':ccapi:processResources')
+    from(project(':ccapi').sourceSets.main.output.resourcesDir) {
+        exclude 'mcmod.info', 'pack.mcmeta'
+    }
+
     inputs.property 'mod_id', propertyString('mod_id')
     inputs.property 'mod_name', propertyString('mod_name')
     inputs.property 'mod_version', propertyString('mod_version')
@@ -152,6 +216,7 @@ processResources {
     inputs.property 'mod_url', propertyString('mod_url')
     inputs.property 'mod_update_json', propertyString('mod_update_json')
     inputs.property 'mod_logo_path', propertyString('mod_logo_path')
+    inputs.property 'ccapi_mod_version', propertyString('ccapi_mod_version')
 
     def filterList = ['mcmod.info', 'pack.mcmeta']
 
@@ -166,6 +231,7 @@ processResources {
                 'mod_url': propertyString('mod_url'),
                 'mod_update_json': propertyString('mod_update_json'),
                 'mod_logo_path': propertyString('mod_logo_path'),
+                'ccapi_mod_version': propertyString('ccapi_mod_version'),
         )
     }
 
@@ -185,11 +251,19 @@ sourceSets {
     }
 }
 
+tasks.named('compileJava') {
+    dependsOn(':ccapi:classes')
+}
+
 if (!propertyBool('enable_shadow')) {
 }
 
 jar {
+    dependsOn(':ccapi:classes')
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from(ccapiMainOutput) {
+        exclude 'mcmod.info', 'pack.mcmeta'
+    }
     if (configurations.contain.size() > 0) {
         into('/') {
             from configurations.contain
@@ -202,7 +276,7 @@ jar {
         manifest {
             def attribute_map = [:]
             attribute_map['ModType'] = "CRL"
-            attribute_map['MixinConfigs'] = "${mod_id}.default.mixin.json,${mod_id}.mod.mixin.json"
+            attribute_map['MixinConfigs'] = "${mod_id}.default.mixin.json,${mod_id}.mod.mixin.json,ccapi.height.mixin.json,ccapi.generation.mixin.json,ccapi.biomes.mixin.json,ccapi.placement.mixin.json,ccapi.compat.mixin.json"
             if (configurations.contain.size() > 0) {
                 attribute_map['ContainedDeps'] = configurations.contain.collect { it.name }.join(' ')
                 attribute_map['NonModDeps'] = true

@@ -1,6 +1,7 @@
 apply from: "gradle/scripts/helpers.gradle"
 
 repositories {
+    maven { url = 'https://maven.outlands.top/releases/' }
     // Other repositories described by default:
     // CleanroomMC: https://maven.cleanroommc.com
     maven {
@@ -22,12 +23,16 @@ repositories {
         name = 'Hileb'
         url = 'https://ecdcaeb.github.io/maven/'
     }
+    // run/mods 里放的是发布用（SRG 命名）jar，只作为映射源：unimined 的 mods { remap(modRuntimeOnly) }
+    // 会逐个重映射到 .gradle/unimined/local/modTransform 下再交给运行时加载。不能直接丢进
+    // run/client/mods，那里的 jar 不进映射管线，deobf 运行时会在第一个执行到的 SRG 引用上抛
+    // NoSuchMethodError（worldedit 6.1.11 的 KeyHandler.<clinit> 就是这种崩法）。
     mavenLocal() // Must be last for caching to work
 }
 
 dependencies {
-    compileOnly "com.cleanroommc:sponge-mixin:0.20.12+mixin.0.8.7"
-    compileOnly "com.cleanroommc:mixinextras-common:0.5.6"
+    compileOnly "top.outlands:sponge-mixin:0.17.11+mixin.0.8.7"
+    compileOnly "io.github.llamalad7:mixinextras-common:0.5.5"
     implementation "org.spongepowered:noise:2.0.0-SNAPSHOT"
     implementation "it.unimi.dsi:fastutil:8.5.18"
 
@@ -37,8 +42,7 @@ dependencies {
         compileOnly "com.cleanroommc:lwjglx:1.0.0"
     }
 
-    modImplementation("curse.maven:journeymap-32274:8923612")
-    modImplementation("curse.maven:fugue-1005815:7663573")
+    modImplementation("maven.modrinth:lfHFW1mp:xtToyrqj")
     modImplementation("curse.maven:had-enough-items-557549:7515497")
     modCompileOnly("curse.maven:fluidloggedapi-485654:7581579")
     compileOnly("curse.maven:renderlib-624967:6461209")
@@ -46,7 +50,6 @@ dependencies {
     modImplementation("curse.maven:realistic-terrain-generation-plus-981628:5466561")
     modImplementation("curse.maven:extra-utilities-225561:2678374")
     compileOnly("maven.modrinth:UMxybHE8:Ilot9zRz")
-    modRuntimeOnly("curse.maven:nether-api-1306115:9271331")
     // Integration fixture for extended-height structure-import compatibility (not bundled in the mod jar).
     modRuntimeOnly("maven.modrinth:reid:2.3.1")
     // modImplementation("curse.maven:redcore-873867:7455761")
@@ -57,7 +60,19 @@ dependencies {
     fileTree(dir: 'libs', include: ['*.jar']).each { jar ->
         flatCompileOnly files(jar)
     }
+
+    // run/mods 下的每个 jar 单独声明一次，让 unimined 的 mods { remap(modRuntimeOnly) } 逐个重映射；
+    // 只放需要映射的发布版 mod，Outlands 自带的、本身就是 MCP 命名的 mod（Mod of Mending、waterlogged）
+    // 继续放在 run/client/mods，别放这里，否则会被重复映射。
+    def runModsDir = rootProject.file('run/mods')
+    if (runModsDir.isDirectory()) {
+        fileTree(dir: runModsDir, include: ['*.jar']).each { jar ->
+            modRuntimeOnly "local.runmods:${jar.name[0..-5]}:local"
+        }
+    }
     modCompileOnly("curse.maven:spongeforge-1279505:8530444")
+    modCompileOnly 'dev.dollanith:waterlogged-cleanroom:0.1.6-beta:cleanroom'
+    modRuntimeOnly 'dev.dollanith:waterlogged-cleanroom:0.1.6-beta:cleanroom'
 
     // Example - Dependency descriptor:
     // 'com.google.code.gson:gson:2.8.6' << group: com.google.code.gson, name:gson, version:2.8.6

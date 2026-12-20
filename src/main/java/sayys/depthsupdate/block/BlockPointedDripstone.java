@@ -30,14 +30,14 @@ import org.jspecify.annotations.NonNull;
 
 import sayys.depthsupdate.registry.DeepslateRegistry;
 
-public class BlockPointedDripstone extends Block {
+public class BlockPointedDripstone extends Block implements WaterloggableBlock {
     public static final PropertyEnum<DripstoneThickness> THICKNESS = PropertyEnum.create(
         "thickness", DripstoneThickness.class
     );
     public static final PropertyDirection TIP_DIRECTION = PropertyDirection.create(
         "tip_direction", EnumFacing.Plane.VERTICAL
     );
-    public static final PropertyBool WATERLOGGED = PropertyBool.create("waterlogged");
+    public static final PropertyBool WATERLOGGED = WaterloggableBlock.WATERLOGGED;
 
     private static final AxisAlignedBB SHAPE_TIP_MERGE = new AxisAlignedBB(
         0.2D, 0.0D, 0.2D, 0.8D, 1.0D, 0.8D

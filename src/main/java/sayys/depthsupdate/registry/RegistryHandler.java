@@ -78,6 +78,7 @@ public class RegistryHandler {
 
     static {
         FEATURES.add(DeepslateRegistry.DEEPSLATE_FAMILY);
+        FEATURES.add(DeepslateRegistry.RAW_ORE_BLOCKS);
         FEATURES.add(DeepslateRegistry.DRIPSTONE_FEATURE);
         FEATURES.add(DeepslateRegistry.CALCITE_FEATURE);
         FEATURES.add(DeepslateRegistry.TUFF_FEATURE);

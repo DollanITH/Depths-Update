@@ -7,6 +7,7 @@ import net.minecraft.block.SoundType;
 import net.minecraft.block.material.MapColor;
 import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.block.state.BlockStateContainer;
 import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
@@ -24,7 +25,7 @@ import net.minecraftforge.common.IShearable;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
-public class BlockHangingRoots extends Block implements IShearable {
+public class BlockHangingRoots extends Block implements IShearable, WaterloggableBlock {
     protected static final AxisAlignedBB HANGING_AABB = new AxisAlignedBB(0.125D, 0.4D, 0.125D, 0.875D, 1.0D, 0.875D);
 
     public BlockHangingRoots() {
@@ -35,6 +36,21 @@ public class BlockHangingRoots extends Block implements IShearable {
         this.setRegistryName("depthsupdate", "hanging_roots");
         this.setTranslationKey("hanging_roots");
         this.setCreativeTab(CreativeTabs.DECORATIONS);
+    }
+
+    @Override
+    protected BlockStateContainer createBlockState() {
+        return new BlockStateContainer(this, WATERLOGGED);
+    }
+
+    @Override
+    public IBlockState getStateFromMeta(int meta) {
+        return this.getDefaultState();
+    }
+
+    @Override
+    public int getMetaFromState(IBlockState state) {
+        return 0;
     }
 
     @Override

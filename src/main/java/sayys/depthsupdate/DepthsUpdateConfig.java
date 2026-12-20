@@ -19,7 +19,6 @@ public class DepthsUpdateConfig {
             if (event.getModID().equals(Reference.MOD_ID)) {
                 ConfigManager.sync(Reference.MOD_ID, Config.Type.INSTANCE);
                 BlockUtils.clearCaches();
-                HeightManager.initialize();
             }
         }
     }
@@ -74,7 +73,7 @@ public class DepthsUpdateConfig {
                 "Overrides globalMinY/globalMaxY (and optionally lava/void levels) for the specified dimension."
         })
         @Config.RequiresMcRestart
-        public String[] dimensionOverrides = {"3:0:320:0:0"};
+        public String[] dimensionOverrides = {};
 
         @Config.Name("Sea Level")
         @Config.Comment("The sea level Y coordinate. Used by terrain generation and API queries.")

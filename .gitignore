@@ -45,3 +45,4 @@ _dsh_work/
 !.vscode/*.code-snippets
 /.which/
 /tools/
+/ccapi/logs/

@@ -27,7 +27,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 
 import sayys.depthsupdate.registry.IHasModel;
 
-public class BlockAmethystCluster extends Block implements IHasModel {
+public class BlockAmethystCluster extends Block implements IHasModel, WaterloggableBlock {
     public static final PropertyDirection FACING = PropertyDirection.create("facing");
 
     private final AxisAlignedBB[] shapes;
@@ -42,7 +42,9 @@ public class BlockAmethystCluster extends Block implements IHasModel {
         this.setSoundType(SoundType.GLASS);
         this.setLightLevel(lightValue / 15.0F);
         this.setCreativeTab(CreativeTabs.DECORATIONS);
-        this.setDefaultState(this.blockState.getBaseState().withProperty(FACING, EnumFacing.UP));
+        this.setDefaultState(this.blockState.getBaseState()
+                .withProperty(FACING, EnumFacing.UP)
+                .withProperty(WATERLOGGED, false));
 
         double w = width / 16.0D;
         double h = height / 16.0D;
@@ -80,7 +82,7 @@ public class BlockAmethystCluster extends Block implements IHasModel {
 
     @Override
     protected BlockStateContainer createBlockState() {
-        return new BlockStateContainer(this, FACING);
+        return new BlockStateContainer(this, FACING, WATERLOGGED);
     }
 
     @Override

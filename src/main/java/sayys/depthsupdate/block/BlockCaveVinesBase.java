@@ -30,14 +30,16 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import sayys.depthsupdate.DepthsUpdateMod;
 import sayys.depthsupdate.registry.PlantRegistry;
 
-public abstract class BlockCaveVinesBase extends Block {
+public abstract class BlockCaveVinesBase extends Block implements WaterloggableBlock {
     public static final PropertyBool BERRIES = PropertyBool.create("berries");
     protected static final AxisAlignedBB SHAPE = new AxisAlignedBB(0.0625D, 0.0D, 0.0625D, 0.9375D, 1.0D, 0.9375D);
 
     public BlockCaveVinesBase() {
         super(Material.PLANTS, MapColor.FOLIAGE);
 
-        this.setDefaultState(this.blockState.getBaseState().withProperty(BERRIES, false));
+        this.setDefaultState(this.blockState.getBaseState()
+                .withProperty(BERRIES, false)
+                .withProperty(WATERLOGGED, false));
         this.setHardness(0.0F);
         this.setSoundType(SoundType.PLANT);
     }
@@ -131,6 +133,6 @@ public abstract class BlockCaveVinesBase extends Block {
 
     @Override
     protected BlockStateContainer createBlockState() {
-        return new BlockStateContainer(this, new IProperty[]{BERRIES});
+        return new BlockStateContainer(this, new IProperty[]{BERRIES, WATERLOGGED});
     }
 }

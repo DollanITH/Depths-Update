@@ -1,0 +1,24 @@
+{
+  "required": true,
+  "mixinextras": {
+    "minVersion": "0.5.5"
+  },
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "refmap": "{{ mod_id }}.refmap.json",
+  "package": "sayys.ccapi.mixin.placement",
+  "plugin": "sayys.ccapi.platform.mixin.CCAPIMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "target": "@env(DEFAULT)",
+  "client": [],
+  "mixins": [
+    "MixinBlockFallingOreTicks",
+    "MixinChunkPopulate",
+    "MixinChunkProviderServerRegion",
+    "MixinWorldGenMinableHostStones"
+  ],
+  "server": [],
+  "setSourceFile": true,
+  "minVersion": "0.8.7"
+}

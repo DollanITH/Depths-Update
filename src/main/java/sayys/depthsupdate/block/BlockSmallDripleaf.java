@@ -33,7 +33,7 @@ import net.minecraftforge.common.IShearable;
 
 import sayys.depthsupdate.registry.PlantRegistry;
 
-public class BlockSmallDripleaf extends BlockBush implements IGrowable, IShearable {
+public class BlockSmallDripleaf extends BlockBush implements IGrowable, IShearable, WaterloggableBlock {
     public static final PropertyDirection FACING = BlockHorizontal.FACING;
     public static final PropertyEnum<sayys.depthsupdate.block.BlockSmallDripleaf.EnumBlockHalf> HALF = PropertyEnum.create("half", sayys.depthsupdate.block.BlockSmallDripleaf.EnumBlockHalf.class);
 
@@ -42,7 +42,10 @@ public class BlockSmallDripleaf extends BlockBush implements IGrowable, IShearab
     public BlockSmallDripleaf() {
         super(Material.PLANTS, MapColor.FOLIAGE);
 
-        this.setDefaultState(this.blockState.getBaseState().withProperty(HALF, sayys.depthsupdate.block.BlockSmallDripleaf.EnumBlockHalf.LOWER).withProperty(FACING, EnumFacing.NORTH));
+        this.setDefaultState(this.blockState.getBaseState()
+                .withProperty(HALF, EnumBlockHalf.LOWER)
+                .withProperty(FACING, EnumFacing.NORTH)
+                .withProperty(WATERLOGGED, false));
         this.setHardness(0.0F);
         this.setSoundType(SoundType.PLANT);
         this.setRegistryName("depthsupdate", "small_dripleaf");
@@ -131,7 +134,7 @@ public class BlockSmallDripleaf extends BlockBush implements IGrowable, IShearab
 
     @Override
     protected BlockStateContainer createBlockState() {
-        return new BlockStateContainer(this, new IProperty[]{HALF, FACING});
+        return new BlockStateContainer(this, new IProperty[]{HALF, FACING, WATERLOGGED});
     }
 
     @Override

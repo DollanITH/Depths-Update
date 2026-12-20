@@ -9,6 +9,11 @@ import net.minecraft.world.WorldType;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import sayys.ccapi.api.CCAPI;
+import sayys.ccapi.api.height.HeightInfo;
+import sayys.ccapi.api.policy.Policies;
+import sayys.ccapi.api.policy.PolicyKeys;
+import sayys.ccapi.api.height.DepthFill;
 import sayys.depthsupdate.DepthsUpdateConfig;
 
 /**
@@ -42,6 +47,7 @@ public final class HeightManager {
      * Ids outside this range fall back to a map lookup.
      */
     private static final int DIMENSION_TABLE_SIZE = 256;
+    private static volatile boolean ccapiDefaultsRegistered;
 
     /**
      * Sentinel stored in {@link #contextByDimension} for a dimension that is not
@@ -151,6 +157,59 @@ public final class HeightManager {
         }
     }
 
+    /** Registers Depths Update's legacy height config as defaults in CCAPI's policy model. */
+    public static synchronized void configureCCAPIPolicyDefaults() {
+        if (ccapiDefaultsRegistered) {
+            return;
+        }
+
+        DepthsUpdateConfig.HeightExtension config = DepthsUpdateConfig.heightExtension;
+        Policies.Layer global = Policies.global();
+        global.set(PolicyKeys.MIN_Y, config.globalMinY)
+                .set(PolicyKeys.MAX_Y, config.globalMaxY)
+                .set(PolicyKeys.SEA_LEVEL, config.seaLevel)
+                .set(PolicyKeys.DEPTH_FILL,
+                        config.extendCustomWorldTypes ? DepthFill.Mode.EXTEND : DepthFill.Mode.NONE);
+
+        for (int dimensionId : config.extendedDimensions) {
+            applyCCAPIHeightDefault(Policies.dimension(dimensionId),
+                    config.globalMinY, config.globalMaxY, config.lavaLevel, config.voidDamageLevel);
+        }
+
+        for (String override : config.dimensionOverrides) {
+            String[] parts = override.split(":");
+
+            if (parts.length != 3 && parts.length != 5) {
+                LOGGER.error("Invalid dimension override '{}', expected dimId:minY:maxY[:lavaLevel:voidDamageLevel]", override);
+                continue;
+            }
+
+            try {
+                int dimensionId = Integer.parseInt(parts[0].trim());
+                int minY = Integer.parseInt(parts[1].trim());
+                int maxY = Integer.parseInt(parts[2].trim());
+                int lavaLevel = parts.length == 5 ? Integer.parseInt(parts[3].trim()) : config.lavaLevel;
+                int voidDamageLevel = parts.length == 5 ? Integer.parseInt(parts[4].trim()) : config.voidDamageLevel;
+
+                applyCCAPIHeightDefault(Policies.dimension(dimensionId), minY, maxY, lavaLevel, voidDamageLevel);
+            } catch (NumberFormatException exception) {
+                LOGGER.error("Invalid number in dimension override '{}'", override, exception);
+            }
+        }
+
+        ccapiDefaultsRegistered = true;
+    }
+
+    private static void applyCCAPIHeightDefault(Policies.Layer layer, int minY, int topY, int lavaLevel,
+            int voidDamageLevel) {
+        layer.set(PolicyKeys.HEIGHT_EXTENDED, true)
+                .set(PolicyKeys.MIN_Y, minY)
+                .set(PolicyKeys.MAX_Y, topY)
+                .set(PolicyKeys.LOGICAL_HEIGHT, java.util.OptionalInt.empty())
+                .set(PolicyKeys.LAVA_LEVEL, java.util.OptionalInt.of(lavaLevel))
+                .set(PolicyKeys.VOID_DAMAGE_LEVEL, voidDamageLevel);
+    }
+
     /**
      * Flattens the per-dimension contexts into a direct-index array, padding the
      * uncovered slots with {@link #NOT_EXTENDED}. Dimensions outside
@@ -208,8 +267,11 @@ public final class HeightManager {
      * do not use the extended height.
      */
     public static HeightContext get(World world) {
-        if (world == null || !isEligibleWorldType(world)) return HeightContext.VANILLA;
-        return get(world.provider.getDimension());
+        if (world == null) {
+            return HeightContext.VANILLA;
+        }
+
+        return fromCCAPI(CCAPI.getHeightInfo(world), CCAPI.getUnderground(world));
     }
 
     /**
@@ -219,16 +281,7 @@ public final class HeightManager {
      * direct-index table rather than doing a boxed map lookup.
      */
     public static HeightContext get(int dimensionId) {
-        ensureInitialized();
-
-        HeightContext[] table = contextByDimension;
-        HeightContext ctx = dimensionId >= 0 && dimensionId < table.length ? table[dimensionId] : null;
-
-        if (ctx == null) {
-            return contexts.getOrDefault(dimensionId, HeightContext.VANILLA);
-        }
-
-        return ctx == NOT_EXTENDED ? HeightContext.VANILLA : ctx;
+        return fromCCAPI(CCAPI.getHeightInfo(dimensionId), CCAPI.getUnderground(dimensionId));
     }
 
     /**
@@ -236,19 +289,11 @@ public final class HeightManager {
      * Gated by {@link #isEligibleWorldType(World)}.
      */
     public static boolean isExtended(World world) {
-        return world != null && isEligibleWorldType(world) && isExtended(world.provider.getDimension());
+        return world != null && CCAPI.isHeightExtended(world);
     }
 
     public static boolean isExtended(int dimensionId) {
-        ensureInitialized();
-
-        HeightContext[] table = contextByDimension;
-
-        if (dimensionId >= 0 && dimensionId < table.length) {
-            return table[dimensionId] != NOT_EXTENDED;
-        }
-
-        return contexts.containsKey(dimensionId);
+        return CCAPI.isHeightExtended(dimensionId);
     }
 
     /**
@@ -273,8 +318,9 @@ public final class HeightManager {
      * Used for sizing shared resources like ChunkPrimer arrays.
      */
     public static HeightContext getMaxContext() {
-        ensureInitialized();
-        return maxContext;
+        sayys.ccapi.core.HeightContext context = sayys.ccapi.platform.height.HeightManager.getMaxContext();
+        return new HeightContext(context.minY(), context.topY(), DepthsUpdateConfig.heightExtension.lavaLevel,
+                context.voidDamageLevel(), DepthsUpdateConfig.heightExtension.seaLevel);
     }
 
     public static int toStorageIndex(World world, int y) {
@@ -302,15 +348,20 @@ public final class HeightManager {
     }
 
     public static int getSeaLevel(World world) {
-        return get(world).seaLevel();
+        return CCAPI.getUnderground(world).seaLevel();
     }
 
     public static int getLavaLevel(World world) {
-        return get(world).lavaLevel();
+        return CCAPI.getUnderground(world).lavaLevel();
     }
 
     public static int getVoidDamageLevel(World world) {
-        return get(world).voidDamageLevel();
+        return CCAPI.getHeightInfo(world).voidDamageLevel();
+    }
+
+    private static HeightContext fromCCAPI(HeightInfo height, sayys.ccapi.api.underground.UndergroundSettings underground) {
+        return new HeightContext(height.minY(), height.topY(), underground.lavaLevel(), height.voidDamageLevel(),
+                underground.seaLevel());
     }
 
     private static int roundToMultipleOf16(int value, String name) {

@@ -83,8 +83,7 @@ public class DeepslateRegistry {
              cobbled_deepslate_wall, polished_deepslate_wall, deepslate_brick_wall, deepslate_tile_wall,
              deepslate_slab_half, deepslate_slab_double,
              copper_ore, deepslate_coal_ore, deepslate_iron_ore, deepslate_gold_ore, deepslate_redstone_ore, deepslate_lapis_ore, deepslate_diamond_ore, deepslate_emerald_ore, deepslate_copper_ore,
-             raw_iron, raw_gold, raw_copper, copper_ingot,
-             raw_iron_block, raw_gold_block, raw_copper_block)
+             raw_iron, raw_gold, raw_copper, copper_ingot)
         .skipDefaultModel(cobbled_deepslate_wall, polished_deepslate_wall, deepslate_brick_wall, deepslate_tile_wall, deepslate_slab_half, deepslate_slab_double)
         .withItemBlockProvider((block, event) -> {
             if (block == deepslate_slab_half) {
@@ -139,6 +138,9 @@ public class DeepslateRegistry {
 
             BlockUtils.initializeOreMap();
         });
+
+    public static final RegistrationFeature RAW_ORE_BLOCKS = new RegistrationFeature(() -> DepthsUpdateConfig.REGISTRY.enableRawOreBlocks)
+        .add(raw_iron_block, raw_gold_block, raw_copper_block);
 
     public static final RegistrationFeature DRIPSTONE_FEATURE = new RegistrationFeature(() -> DepthsUpdateConfig.REGISTRY.enableDripstoneBlock)
             .add(dripstone_block, pointed_dripstone);

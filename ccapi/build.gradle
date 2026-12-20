@@ -1,0 +1,225 @@
+buildscript {
+    repositories {
+        maven { url = 'https://maven.outlands.top/releases/' }
+        mavenCentral()
+        gradlePluginPortal()
+        maven { url = 'https://maven.wagyourtail.xyz/releases' }
+        maven { url = 'https://maven.wagyourtail.xyz/snapshots' }
+    }
+    dependencies {
+        classpath 'top.outlands.unimined:unimined:1.4.49'
+    }
+}
+
+plugins {
+    id 'java-library'
+}
+
+apply plugin: 'top.outlands.unimined'
+
+group = 'sayys'
+version = (findProperty('ccapi_mod_version') ?: '0.1.0').toString()
+
+base {
+    archivesName = 'ccapi'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+def modMixinConfigs = [
+    'ccapi.height.mixin.json',
+    'ccapi.generation.mixin.json',
+    'ccapi.biomes.mixin.json',
+    'ccapi.placement.mixin.json',
+    'ccapi.compat.mixin.json'
+]
+
+configurations {
+    modImplementation
+    modCompileOnly
+    modRuntimeOnly
+    flatCompileOnly
+    compileOnly.extendsFrom(modCompileOnly, flatCompileOnly)
+    implementation.extendsFrom(modImplementation)
+    runtimeOnly.extendsFrom(modRuntimeOnly)
+    testRuntimeOnly.extendsFrom(modCompileOnly)
+}
+
+repositories {
+    maven {
+        name = 'OutlandsMcpConfig'
+        url = 'https://maven.outlands.top/releases/'
+        metadataSources { artifact() }
+        content { includeModule('de.oceanlabs.mcp', 'mcp_config') }
+    }
+    maven {
+        name = 'ForgeStableMappings'
+        url = 'https://maven.minecraftforge.net/'
+        metadataSources { artifact() }
+        content { includeModule('de.oceanlabs.mcp', 'mcp_stable') }
+    }
+    mavenCentral()
+    maven { url = 'https://cursemaven.com' }
+    maven { url = 'https://curse.cleanroommc.com' }
+    maven { url = 'https://api.modrinth.com/maven' }
+    maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+    maven { url = 'https://maven.outlands.top/releases/' }
+}
+
+dependencies {
+    compileOnly 'top.outlands:sponge-mixin:0.17.11+mixin.0.8.7'
+    compileOnly 'io.github.llamalad7:mixinextras-common:0.5.5'
+    compileOnly 'org.jspecify:jspecify:1.0.0'
+
+    modCompileOnly 'curse.maven:fluidlogged-api-485654:8445863'
+    modCompileOnly 'curse.maven:open-terrain-generator-continued-1389723:7390532'
+    modCompileOnly 'curse.maven:reid-629017:8029704'
+    modCompileOnly 'curse.maven:realistic-terrain-generation-community-1268126:7972538'
+    modCompileOnly 'curse.maven:nothirium-624960:7441674'
+    modCompileOnly 'curse.maven:journeymap-32274:8923612'
+    modCompileOnly 'curse.maven:extra-utilities-225561:2678374'
+    modCompileOnly 'curse.maven:spongeforge-1279505:8530444'
+    modCompileOnly 'maven.modrinth:UMxybHE8:Ilot9zRz'
+
+    flatCompileOnly files('libs/01-celeritas-forge-mc12.2-2.6.0-dev.jar')
+    flatCompileOnly files('../libs/worldedit-forge-mc1.12.2-6.1.11-dev.jar')
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+sourceSets {
+    test {
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+}
+
+def templateValues = [
+    'package'      : 'sayys.ccapi',
+    'mod_id'       : 'ccapi',
+    'mod_name'     : 'Caves & Cliffs API',
+    'mod_version'  : project.version.toString(),
+    'mod_description': 'Backporting Caves & Cliffs infrastructure for creators!',
+    'mod_authors'  : '"__sayys"',
+    'mod_credits'  : 'Cleanroom, Depths Update Mod Contributors',
+    'mod_url'      : 'https://github.com/sayys-ouro/Caves-Cliffs-API-Mod',
+    'mod_update_json': '',
+    'mod_logo_path': 'assets/ccapi/icon.png'
+]
+
+def generatedJavaTemplates = layout.buildDirectory.dir('generated/sources/java-templates')
+sourceSets.main.java.srcDir(generatedJavaTemplates)
+sourceSets.main.resources.srcDir('src/main/resource-templates')
+
+def generateJavaTemplates = tasks.register('generateJavaTemplates') {
+    inputs.dir('src/main/java-templates')
+    inputs.properties(templateValues)
+    outputs.dir(generatedJavaTemplates)
+    doLast {
+        copy {
+            from 'src/main/java-templates'
+            into generatedJavaTemplates
+            filter { line ->
+                templateValues.inject(line) { current, entry ->
+                    current.replace("{{ ${entry.key} }}", entry.value.toString())
+                }
+            }
+        }
+    }
+}
+
+tasks.named('compileJava') {
+    dependsOn(generateJavaTemplates)
+    options.release = 25
+}
+
+processResources {
+    inputs.properties(templateValues)
+    exclude 'mcmod.info', 'pack.mcmeta'
+    filesMatching(['**/*.json', 'mcmod.info', 'pack.mcmeta']) {
+        filter { line ->
+            templateValues.inject(line) { current, entry ->
+                current.replace("{{ ${entry.key} }}", entry.value.toString())
+            }
+        }
+    }
+}
+
+unimined.minecraft {
+    version '1.12.2'
+
+    mappings {
+        mcp('stable', '39-1.12')
+    }
+
+    outlands {
+        loader((findProperty('outlands_loader_version') ?: '0.13.2').toString())
+        jarMetadata {
+            license 'GNU Affero General Public License version 3 (AGPLv3)'
+        }
+        runs.all {
+            systemProperty('outlands.dev.mixin', modMixinConfigs.join(','))
+            systemProperty('foundation.loadsall', 'true')
+        }
+    }
+
+    defaultRemapJar = false
+    remap(tasks.jar) {
+        mixinRemap {
+            enableBaseMixin()
+            enableMixinExtra()
+        }
+    }
+
+    mods {
+        remap(configurations.modCompileOnly)
+        remap(configurations.modRuntimeOnly)
+        remap(configurations.flatCompileOnly)
+    }
+}
+
+unimined.minecraft(sourceSets.test) {
+    version '1.12.2'
+
+    mappings {
+        mcp('stable', '39-1.12')
+    }
+
+    outlands {
+        loader((findProperty('outlands_loader_version') ?: '0.13.2').toString())
+    }
+
+    mods {
+        remap(configurations.modCompileOnly)
+        remap(configurations.modRuntimeOnly)
+        remap(configurations.flatCompileOnly)
+    }
+
+    defaultRemapJar = false
+}
+
+// ccapi 只是库子工程，dev 客户端统一由根项目的 :runClient 启动。
+// 这里关掉子工程自带的 run 任务，避免根 :runClient 执行时连带拉起第二个客户端
+// （两个客户端共用 run/client 目录会抢 LWJGL/GL 上下文并导致 0xC000041D 崩溃）。
+tasks.matching { it.name == 'runClient' || it.name == 'runServer' }.configureEach {
+    enabled = false
+}
+
+// The root mod embeds CCAPI's compiled output, so this subproject has no standalone artifact.
+jar {
+    enabled = false
+}
+
+tasks.named('remapJar') {
+    enabled = false
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    jvmArgs '--add-opens=java.base/java.lang.reflect=ALL-UNNAMED'
+}
