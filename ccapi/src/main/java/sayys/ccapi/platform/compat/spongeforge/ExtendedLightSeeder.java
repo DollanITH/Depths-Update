@@ -6,6 +6,8 @@ import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
+import java.util.function.BiFunction;
+
 import sayys.ccapi.core.HeightContext;
 import sayys.ccapi.platform.height.HeightManager;
 
@@ -113,8 +115,18 @@ public final class ExtendedLightSeeder {
                     continue;
                 }
 
+                // World#getBlockState may call provideChunk for an unloaded neighbor.
+                // During chunk population that re-enters generation and can mutate a
+                // StructureStart while it is being iterated. Only inspect chunks that
+                // are already loaded, while still allowing light across loaded borders.
+                Chunk neighborChunk = getLoadedChunk(sourceChunk, world, nextX, nextZ);
+
+                if (neighborChunk == null) {
+                    continue;
+                }
+
                 pos.setPos(nextX, nextY, nextZ);
-                IBlockState neighbor = world.getBlockState(pos);
+                IBlockState neighbor = neighborChunk.getBlockState(pos);
                 int opacity = neighbor.getLightOpacity(world, pos);
 
                 if (opacity >= 255) {
@@ -156,9 +168,7 @@ public final class ExtendedLightSeeder {
             return 0;
         }
 
-        Chunk chunk = (x >> 4) == sourceChunk.x && (z >> 4) == sourceChunk.z
-            ? sourceChunk
-            : world.getChunkProvider().getLoadedChunk(x >> 4, z >> 4);
+        Chunk chunk = getLoadedChunk(sourceChunk, world, x, z);
 
         if (chunk == null) {
             return 0;
@@ -192,9 +202,7 @@ public final class ExtendedLightSeeder {
             return;
         }
 
-        Chunk chunk = (x >> 4) == sourceChunk.x && (z >> 4) == sourceChunk.z
-            ? sourceChunk
-            : world.getChunkProvider().getLoadedChunk(x >> 4, z >> 4);
+        Chunk chunk = getLoadedChunk(sourceChunk, world, x, z);
 
         if (chunk == null) {
             return;
@@ -214,5 +222,32 @@ public final class ExtendedLightSeeder {
         }
 
         section.setBlockLight(x & 15, y & 15, z & 15, value);
+    }
+
+    private static Chunk getLoadedChunk(Chunk sourceChunk, World world, int x, int z) {
+        return chunkAtBlock(
+            sourceChunk.x,
+            sourceChunk.z,
+            x,
+            z,
+            sourceChunk,
+            (chunkX, chunkZ) -> world.getChunkProvider().getLoadedChunk(chunkX, chunkZ)
+        );
+    }
+
+    static <T> T chunkAtBlock(
+        int sourceChunkX,
+        int sourceChunkZ,
+        int blockX,
+        int blockZ,
+        T sourceChunk,
+        BiFunction<Integer, Integer, T> loadedChunkLookup
+    ) {
+        int chunkX = blockX >> 4;
+        int chunkZ = blockZ >> 4;
+
+        return chunkX == sourceChunkX && chunkZ == sourceChunkZ
+            ? sourceChunk
+            : loadedChunkLookup.apply(chunkX, chunkZ);
     }
 }
