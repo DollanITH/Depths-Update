@@ -9,7 +9,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.ChunkPrimer;
 
-import sayys.depthsupdate.core.HeightContext;
+import sayys.ccapi.core.HeightContext;
 import sayys.depthsupdate.core.HeightManager;
 import sayys.depthsupdate.util.BlockUtils;
 
@@ -65,7 +65,7 @@ public final class OldStyleDeepCaveCarver {
     public static boolean carve(World world, int chunkX, int chunkZ, ChunkPrimer primer,
                                 HeightContext ctx, int topY) {
         int minY = ctx.minY();
-        int maxY = ctx.maxY();
+        int maxY = ctx.topY();
 
         if (topY > maxY) {
             topY = maxY;
@@ -121,7 +121,7 @@ public final class OldStyleDeepCaveCarver {
                                           ChunkPrimer primer, HeightContext ctx, int topY,
                                           boolean[] dug) {
         int minY = ctx.minY();
-        int maxY = ctx.maxY();
+        int maxY = ctx.topY();
         int lavaLevel = HeightManager.getLavaLevel(world);
 
         int i = rand.nextInt(rand.nextInt(rand.nextInt(15) + 1) + 1);
@@ -385,7 +385,7 @@ public final class OldStyleDeepCaveCarver {
      */
     private static void dig(ChunkPrimer primer, HeightContext ctx, int bx, int y, int bz,
                             int minY, int topY, int lavaLevel, boolean[] dug) {
-        if (y < minY || y >= topY || y >= ctx.maxY()) {
+        if (y < minY || y >= topY || y >= ctx.topY()) {
             return;
         }
 

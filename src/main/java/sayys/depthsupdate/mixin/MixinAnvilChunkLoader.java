@@ -17,14 +17,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import sayys.depthsupdate.DepthsUpdateConfig;
 import sayys.depthsupdate.core.DeepFill;
-import sayys.depthsupdate.core.HeightContext;
-import sayys.depthsupdate.core.HeightManager;
 import sayys.depthsupdate.core.OldWorldConversionBackup;
 import sayys.depthsupdate.core.OldWorldConversionMarker;
 import sayys.depthsupdate.util.BlockUtils;
-import sayys.depthsupdate.world.generation.ChunkPrimerAdapter;
 import sayys.depthsupdate.world.generation.OldStyleDeepCaveCarver;
+import sayys.ccapi.platform.world.ChunkPrimerAdapter;
 import sayys.ccapi.platform.compat.spongeforge.ExtendedLightSeeder;
+import sayys.ccapi.core.HeightContext;
+import sayys.ccapi.platform.height.HeightManager;
 
 /** Preserves the Depths Update old-save conversion on chunks loaded by CCAPI's height-aware loader. */
 @Mixin(value = AnvilChunkLoader.class, priority = 1100)
@@ -75,6 +75,8 @@ public abstract class MixinAnvilChunkLoader {
             return;
         }
 
+        // CCAPI owns the chunk's storage order. In particular, MODERN stores minY
+        // at index 0, while Depths Update's former local context always assumed LEGACY.
         HeightContext ctx = HeightManager.get(worldIn);
 
         // Only proceed if we need to fill below Y=0
@@ -95,6 +97,9 @@ public abstract class MixinAnvilChunkLoader {
             boolean hasDeepBlocks = depthsupdate$hasBlocksInChunkBelowY0(chunk, ctx);
 
             if (hasDeepBlocks) {
+                // The saved heightmap may predate these extended sections or have been left stale by
+                // another writer. This branch skips filling, but still needs the same height/light refresh.
+                chunk.generateSkylightMap();
                 access.depthsupdate$setConverted(true);
                 chunk.markDirty();
                 return;

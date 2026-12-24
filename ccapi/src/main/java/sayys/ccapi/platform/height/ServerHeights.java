@@ -8,6 +8,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 
 import net.minecraft.world.WorldProvider;
+import net.minecraft.world.WorldType;
 import net.minecraft.world.storage.ISaveHandler;
 import net.minecraft.world.storage.WorldInfo;
 import org.apache.logging.log4j.LogManager;
@@ -73,6 +74,15 @@ public final class ServerHeights {
         resolved.add(dimensionId);
         HeightLayout vanilla = vanillaLayout(provider);
         HeightLayout stored = heights.get(dimensionId).orElse(null);
+        if (fixedVanillaHeight(info.getTerrainType())) {
+            requireVanillaLayout(stored, dimensionId);
+            if (stored == null) {
+                heights.lock(dimensionId, HeightLayout.VANILLA);
+                save(heights);
+                LOGGER.info("Locked {} world dimension {} to {}", worldType, dimensionId, HeightLayout.VANILLA);
+            }
+            return HeightManager.Attachment.VANILLA;
+        }
         HeightLayoutRequest layoutRequest = new HeightLayoutRequest(
             dimensionId,
             worldType,
@@ -212,6 +222,18 @@ public final class ServerHeights {
         );
 
         return new HeightManager.Attachment(context, true);
+    }
+
+    static boolean fixedVanillaHeight(WorldType type) {
+        return type == WorldType.FLAT || type == WorldType.DEBUG_ALL_BLOCK_STATES;
+    }
+
+    /** Do not silently discard blocks in a world previously locked to extended heights. */
+    static void requireVanillaLayout(@Nullable HeightLayout stored, int dimensionId) {
+        if (stored != null && (stored.minY() != 0 || stored.height() != 256)) {
+            throw new IllegalStateException("Flat or debug world dimension " + dimensionId + " is locked to " + stored
+                + "; CCAPI now requires 0..256. Loading it could lose blocks outside that range.");
+        }
     }
 
     /** Adds the layout a world type's provider gives a dimension to its policy. */

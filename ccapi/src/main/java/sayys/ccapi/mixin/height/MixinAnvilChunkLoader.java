@@ -8,6 +8,7 @@ import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.AnvilChunkLoader;
@@ -52,6 +53,62 @@ public abstract class MixinAnvilChunkLoader {
         if (outside.get() != null && cir.getReturnValue() != null) {
             OutsideSections.keep(cir.getReturnValue(), outside.get());
         }
+    }
+
+    /** Repairs stale persisted heightmaps before an extended chunk is exposed to world generation. */
+    @Inject(method = "readChunkFromNBT", at = @At("RETURN"))
+    private void ccapi$repairExtendedHeightMap(
+        World worldIn,
+        NBTTagCompound compound,
+        CallbackInfoReturnable<Chunk> cir
+    ) {
+        Chunk chunk = cir.getReturnValue();
+        if (chunk == null) {
+            return;
+        }
+
+        HeightContext height = HeightManager.get(worldIn);
+        if (!height.isExtended() || !ccapi$hasStaleHeightMap(chunk, worldIn, height)) {
+            return;
+        }
+
+        chunk.generateSkylightMap();
+        ccapi$LOGGER.warn(
+            "Rebuilt stale heightmap for extended chunk [{}, {}] in dimension {}",
+            chunk.x,
+            chunk.z,
+            worldIn.provider.getDimension()
+        );
+    }
+
+    @Unique
+    private static boolean ccapi$hasStaleHeightMap(Chunk chunk, World world, HeightContext height) {
+        int topY = height.topY();
+        int minY = height.minY();
+
+        for (int localX = 0; localX < SectionPos.SECTION_SIZE; localX++) {
+            for (int localZ = 0; localZ < SectionPos.SECTION_SIZE; localZ++) {
+                int expected = minY;
+                BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(
+                    SectionPos.sectionToBlockCoord(chunk.x) + localX,
+                    topY - 1,
+                    SectionPos.sectionToBlockCoord(chunk.z) + localZ
+                );
+                for (int y = topY; y > minY; y--) {
+                    pos.setY(y - 1);
+                    if (chunk.getBlockState(pos).getLightOpacity(world, pos) != 0) {
+                        expected = y;
+                        break;
+                    }
+                }
+
+                if (chunk.getHeightValue(localX, localZ) != expected) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /** Saves the sections kept outside the world's height with the chunk, after vanilla wrote the loaded ones. */

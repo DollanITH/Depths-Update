@@ -14,6 +14,7 @@ import net.minecraftforge.oredict.OreDictionary;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import sayys.ccapi.api.util.BlockSpec;
 import sayys.depthsupdate.DepthsUpdateConfig;
 import sayys.depthsupdate.registry.DeepslateRegistry;
 

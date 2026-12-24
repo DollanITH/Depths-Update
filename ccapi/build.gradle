@@ -84,6 +84,7 @@ dependencies {
     modCompileOnly 'curse.maven:extra-utilities-225561:2678374'
     modCompileOnly 'curse.maven:spongeforge-1279505:8530444'
     modCompileOnly 'maven.modrinth:UMxybHE8:Ilot9zRz'
+    modCompileOnly 'maven.modrinth:dKv1FGT7:v3ZmWrP5'
 
     flatCompileOnly files('libs/01-celeritas-forge-mc12.2-2.6.0-dev.jar')
     flatCompileOnly files('../libs/worldedit-forge-mc1.12.2-6.1.11-dev.jar')

@@ -324,11 +324,11 @@ public final class HeightManager {
     }
 
     public static int toStorageIndex(World world, int y) {
-        return get(world).toStorageIndex(y);
+        return sayys.ccapi.platform.height.HeightManager.get(world).toStorageIndex(y);
     }
 
     public static int fromStorageIndex(World world, int index) {
-        return get(world).fromStorageIndex(index);
+        return sayys.ccapi.platform.height.HeightManager.get(world).fromStorageIndex(index);
     }
 
     public static int getMinY(World world) {

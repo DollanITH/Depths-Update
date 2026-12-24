@@ -2,8 +2,11 @@ package sayys.ccapi.platform.height;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
+import net.minecraft.world.WorldType;
 
 import sayys.ccapi.api.height.HeightLayout;
 import sayys.ccapi.core.HeightResolver;
@@ -15,6 +18,17 @@ class ServerHeightsTest {
 
     private static HeightResolver.Resolution resolve(HeightLayout stored, HeightLayout configured) {
         return HeightResolver.resolve(stored, configured, VANILLA);
+    }
+
+    @Test
+    void flatAndDebugWorldsUseVanillaHeight() {
+        assertTrue(ServerHeights.fixedVanillaHeight(WorldType.FLAT));
+        assertTrue(ServerHeights.fixedVanillaHeight(WorldType.DEBUG_ALL_BLOCK_STATES));
+        assertFalse(ServerHeights.fixedVanillaHeight(WorldType.DEFAULT));
+        assertDoesNotThrow(() -> ServerHeights.requireVanillaLayout(null, 0));
+        assertDoesNotThrow(() -> ServerHeights.requireVanillaLayout(VANILLA, 0));
+        assertDoesNotThrow(() -> ServerHeights.requireVanillaLayout(new HeightLayout(0, 256, 128), -1));
+        assertThrows(IllegalStateException.class, () -> ServerHeights.requireVanillaLayout(EXTENDED, 0));
     }
 
     @Test

@@ -102,6 +102,10 @@ public class CCAPIMixinPlugin extends ToggledMixinPlugin {
             return Launch.classLoader.isClassExist("com.charles445.rltweaker.RLTweaker");
         }
 
+        if (mixinClassName.contains(".compat.futuremc.")) {
+            return Launch.classLoader.isClassExist("thedarkcolour.futuremc.world.gen.feature.FlowerWorldGen");
+        }
+
         if (mixinClassName.contains(".compat.spongeforge.")) {
             return Launch.classLoader.isClassExist("org.spongepowered.common.SpongeImpl");
         }

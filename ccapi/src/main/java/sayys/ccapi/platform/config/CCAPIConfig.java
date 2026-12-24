@@ -600,6 +600,9 @@ public class CCAPIConfig {
         @Config.Comment("RLTweaker: faster block collisions below y = 0.")
         public boolean rLTweakerHookWorld = true;
 
+        @Config.Comment("FutureMC: keep flower placement random bounds valid below y = -32.")
+        public boolean futureMCFlowerWorldGen = true;
+
         @Config.Comment("RTG: caves start across the extended depth.")
         public boolean mapGenCavesRTG = true;
 

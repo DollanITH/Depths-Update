@@ -223,7 +223,7 @@ public final class LoadEntityGuard {
 
                 // 先把实体从它当前所在的 entityLists 槽位移除（避免重复登记）。
                 net.minecraft.util.ClassInheritanceMultiMap<Entity>[] lists = chunk.getEntityLists();
-                int k = e.chunkCoordY;
+                int k = HeightManager.get(world).sectionToStorageIndex(e.chunkCoordY);
 
                 if (lists != null && k >= 0 && k < lists.length && lists[k] != null) {
                     lists[k].remove(e);
