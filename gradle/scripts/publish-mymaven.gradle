@@ -40,6 +40,16 @@ if (propertyBool('publish_to_mymaven')) {
         publications {
             myMaven(MavenPublication) {
                 artifact(remappedJar)
+                // 源码包：withSourcesJar() 已经把 sourcesJar 建好（archiveClassifier = sources），
+                // 但只有挂到 publication 上才会进仓库，发布成 <artifact>-<version>-sources.jar。
+                // 仍不带 components.java，POM 继续是空依赖。
+                if (propertyBool('generate_sources_jar')) {
+                    def sourcesJarFile = tasks.named('sourcesJar').flatMap { it.archiveFile }
+                    artifact(sourcesJarFile) {
+                        classifier = 'sources'
+                        extension = 'jar'
+                    }
+                }
 
                 groupId = coordinateGroup
                 artifactId = coordinateArtifact
@@ -80,6 +90,9 @@ if (propertyBool('publish_to_mymaven')) {
     // artifact(provider) 已经带上任务依赖，这里再显式绑一次，避免只跑发布任务时没构建 jar。
     tasks.matching { it.name.startsWith('publishMyMavenPublicationTo') }.configureEach {
         dependsOn tasks.named('remapJar')
+        if (propertyBool('generate_sources_jar')) {
+            dependsOn tasks.named('sourcesJar')
+        }
     }
 
     // jar/pom 的 md5/sha1/sha256/sha512 由 maven-publish 写文件仓库时自动生成，不必再算一遍。
